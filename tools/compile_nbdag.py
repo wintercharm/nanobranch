@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 import statistics
 import sys
@@ -95,10 +96,12 @@ def load_domain_docs() -> dict[int, list[str]]:
         if not p.is_file():
             docs[eid] = []
             continue
-        arr = []
-        for line in p.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                arr.append(json.loads(line)["text"])
+        arr: list[str] = []
+        with p.open("r", encoding="utf-8") as fp:
+            for line in fp:
+                line = line.strip()
+                if line:
+                    arr.append(json.loads(line)["text"])
         docs[eid] = arr
     return docs
 
@@ -189,6 +192,7 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
     cal_eps: list[tuple[int, bool, np.ndarray]] = []
     forbidden_12: set[bytes] = set()
     raw_train_12: dict[int, list[np.ndarray]] = {e: [] for e in range(NB_THEMED_E)}
+    heldout_toks_total = 0
     for eid in range(NB_THEMED_E):
         segs = tok_12[eid]
         if len(segs) >= 6:
@@ -202,13 +206,20 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
             tr_segs = segs
             val_segs = []
         raw_train_12[eid] = tr_segs
+        val_eps: list[tuple[int, bool, np.ndarray]] = []
         for v in val_segs:
+            heldout_toks_total += int(v.size)
+            # Register ALL validation docs' 12-grams in forbidden_12 to guarantee 0/all leakage
+            for i in range(0, v.size - 12, 4):
+                forbidden_12.add(v[i : i + 12].tobytes())
             # Cap single eval episode length for fast deterministic calibration
             ep = v[:1024]
             if ep.size >= 32:
-                cal_eps.append((eid, eid == 8, ep))
-                for i in range(0, ep.size - 12, 4):
-                    forbidden_12.add(ep[i : i + 12].tobytes())
+                val_eps.append((eid, eid == 8, ep))
+        if len(val_eps) > 24:
+            step = len(val_eps) / 24.0
+            val_eps = [val_eps[int(i * step)] for i in range(24)]
+        cal_eps.extend(val_eps)
 
     seen_sigs: set[bytes] = set()
     train_12: dict[int, list[np.ndarray]] = {e: [] for e in range(NB_THEMED_E)}
@@ -229,7 +240,8 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
     assert leak_verify == 0, f"12-gram leakage detected: {leak_verify}"
     tot_train_toks = sum(int(sum(s.size for s in train_12[e])) for e in range(NB_THEMED_E))
     print(
-        f"  [corpus] train={tot_train_toks:,} tok, heldout_eps={len(cal_eps)}, "
+        f"  [corpus] train={tot_train_toks:,} tok, heldout={heldout_toks_total:,} tok "
+        f"(total={tot_train_toks + heldout_toks_total:,}), cal_eps={len(cal_eps)}, "
         f"dropped={leaked_tot} leak + {dup_tot} dup, verified 0/all 12-gram overlap",
         flush=True,
     )
@@ -249,10 +261,26 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
     def _mine(eid: int, r_segs: Sequence[np.ndarray], c_segs: Sequence[np.ndarray], is_shared: bool = False):
         if not r_segs:
             return
-        df_base = 4 if is_shared else 3
-        cnt_base = 5 if is_shared else 3
+        n_tok = int(sum(s.size for s in r_segs))
+        large = n_tok >= 500_000
+        if large:
+            df_base = 6 if is_shared else 4
+            cnt_base = 8 if is_shared else 5
+            hyb_df = 8 if is_shared else 6
+            hyb_cnt = 14 if is_shared else 10
+            l2_df = 10 if is_shared else 8
+            l2_cnt = 20 if is_shared else 14
+        else:
+            df_base = 4 if is_shared else 3
+            cnt_base = 5 if is_shared else 3
+            hyb_df = 5 if is_shared else 4
+            hyb_cnt = 8 if is_shared else 6
+            l2_df = 5
+            l2_cnt = 10
         if eid in (8, 10):
-            df_base, cnt_base, p1_l3 = 4, 5, 0.64
+            df_base = max(df_base, 4)
+            cnt_base = max(cnt_base, 5)
+            p1_l3 = 0.64
         else:
             p1_l3 = 0.56 if not is_shared else 0.60
         all_records.extend(mine_generalized_portals(
@@ -260,8 +288,6 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
             max_len=8, min_count=cnt_base, min_doc_freq=df_base, alpha1=3.2, min_p1=p1_l3, min_pj=0.45,
         ))
         if eid not in (8, 10, 11):
-            hyb_df = 5 if is_shared else 4
-            hyb_cnt = 8 if is_shared else 6
             for pt in (NB_PT_HYB_MID, NB_PT_HYB_LEFT):
                 all_records.extend(mine_generalized_portals(
                     r_segs, c_segs, tok_meta, expert_id=eid, ptype=pt,
@@ -270,7 +296,7 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
         if eid not in (8, 10):
             all_records.extend(mine_generalized_portals(
                 r_segs, c_segs, tok_meta, expert_id=eid, ptype=NB_PT_LEX2,
-                max_len=5, min_count=10, min_doc_freq=5, alpha1=4.5, min_p1=0.70, min_pj=0.50,
+                max_len=5, min_count=l2_cnt, min_doc_freq=l2_df, alpha1=4.5, min_p1=0.70, min_pj=0.50,
             ))
 
     for e in range(NB_THEMED_E):
@@ -390,6 +416,9 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
         "think_close_id": adapter.think_close_id,
         "sentinels_verified": f"{len(sentinels)}/{len(sentinels)}",
         "train_tokens": tot_train_toks,
+        "heldout_tokens": heldout_toks_total,
+        "total_corpus_tokens": tot_train_toks + heldout_toks_total,
+        "cal_episodes": len(cal_eps),
         "train_tokens_by_domain": {EXPERT_NAMES[e]: int(sum(s.size for s in train_12[e])) for e in range(NB_THEMED_E)},
         "leakage_12gram_hits": leak_verify,
         "plane1_dawg": {
@@ -419,8 +448,8 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
     man_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(
         f"  [plane2-nbdag] {st_final['total_mib']:.2f} MiB, {st_final['portals_stored']:,} portals "
-        f"({st_final['portals_by_type']}), {st_final['num_nodes']:,} nodes "
-        f"({st_final['shared_in_deg_gt1_nodes']:,} shared, {st_final['num_junc_pipes']:,} piped) | "
+        f"(overflow={st_final['portals_dropped_overflow']:,}, {st_final['portals_by_type']}), "
+        f"{st_final['num_nodes']:,} nodes ({st_final['shared_in_deg_gt1_nodes']:,} shared, {st_final['num_junc_pipes']:,} piped) | "
         f"heldout hit={ev_after['hit_rate_pct']:.2f}% s1_prec={ev_after['s1_prec_pct']:.1f}% "
         f"acc/hit={ev_after['mean_acc_per_hit']:.2f} acc/100tok={ev_after['accepted_per_100_toks']:.2f} | "
         f"p50={p50_us} us p95={p95_us} us | sentinels={len(sentinels)}/{len(sentinels)}",
@@ -429,9 +458,16 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
     return manifest
 
 
+def _build_worker(slug: str) -> tuple[str, dict[str, Any]]:
+    raw_docs = load_domain_docs()
+    spec = MODEL_SPECS[slug]
+    return slug, build_pack_for_model(spec, raw_docs)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="*", default=list(MODEL_SPECS.keys()))
+    parser.add_argument("--workers", type=int, default=1, help="Parallel model-pack build workers (CPU-only).")
     args = parser.parse_args()
 
     raw_docs = load_domain_docs()
@@ -439,9 +475,17 @@ def main() -> None:
         raise RuntimeError(f"Public corpus empty at {CORPUS_DIR}. Run tools/fetch_public_corpus.py first.")
 
     summary: dict[str, Any] = {}
-    for slug in args.models:
-        spec = MODEL_SPECS[slug]
-        summary[slug] = build_pack_for_model(spec, raw_docs)
+    if args.workers > 1 and len(args.models) > 1:
+        with ProcessPoolExecutor(max_workers=min(args.workers, len(args.models))) as pool:
+            futs = {pool.submit(_build_worker, slug): slug for slug in args.models}
+            for fut in as_completed(futs):
+                slug, man = fut.result()
+                summary[slug] = man
+        summary = {s: summary[s] for s in args.models if s in summary}
+    else:
+        for slug in args.models:
+            spec = MODEL_SPECS[slug]
+            summary[slug] = build_pack_for_model(spec, raw_docs)
 
     (PACK_OUT / "build_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print("\nALL REQUESTED NANOBRANCH PACKS BUILT & VERIFIED:", list(summary.keys()), flush=True)

@@ -3,10 +3,16 @@
  */
 #include "nanobranch.h"
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define NB_CHECK(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr); \
+        exit(1); \
+    } \
+} while (0)
 
 static uint64_t make_key(uint32_t pt, uint32_t a, uint32_t b, uint32_t c) {
     return ((uint64_t)(pt & 0xFu) << 60)
@@ -59,14 +65,14 @@ static void test_dawg(void) {
         3, 2, 2, 1, 0, 0,
         edge_start, is_term, NULL, edge_sym, edge_dst, edge_rd, rank_to_tid, special_ids, NULL, NULL
     );
-    assert(d != NULL);
+    NB_CHECK(d != NULL);
 
     uint8_t p1[1] = {'a'};
     uint8_t p2[2] = {'a', 'b'};
     uint8_t p3[2] = {'a', 'c'};
-    assert(nb_dawg_lookup_prims(d, p1, 1) == 10);
-    assert(nb_dawg_lookup_prims(d, p2, 2) == 20);
-    assert(nb_dawg_lookup_prims(d, p3, 2) == -1);
+    NB_CHECK(nb_dawg_lookup_prims(d, p1, 1) == 10);
+    NB_CHECK(nb_dawg_lookup_prims(d, p2, 2) == 20);
+    NB_CHECK(nb_dawg_lookup_prims(d, p3, 2) == -1);
 
     float logits[3 * 257];
     memset(logits, 0, sizeof(logits));
@@ -76,9 +82,9 @@ static void test_dawg(void) {
     int32_t toks[4] = {0};
     float confs[4] = {0};
     int n = nb_dawg_decode_logits(d, logits, 3, 257, 0, toks, confs, 4);
-    assert(n == 2);
-    assert(toks[0] == 20 && toks[1] == 99);
-    assert(confs[0] > 0.5f && confs[1] > 0.5f);
+    NB_CHECK(n == 2);
+    NB_CHECK(toks[0] == 20 && toks[1] == 99);
+    NB_CHECK(confs[0] > 0.5f && confs[1] > 0.5f);
     nb_dawg_destroy(d);
     printf("PASS test_dawg\n");
 }
@@ -101,7 +107,7 @@ static uint8_t *build_synthetic_nbd1(size_t *out_size, int corrupt_sentinel) {
     size_t total = off_pipes + (size_t)num_junc * NB_NUM_PIPES * sizeof(nb_pipe_entry_t);
 
     uint8_t *buf = (uint8_t *)calloc(1, total);
-    assert(buf != NULL);
+    NB_CHECK(buf != NULL);
 
     nb_hdr_t *hdr = (nb_hdr_t *)buf;
     hdr->magic = NB_MAGIC_NBD1;
@@ -184,23 +190,23 @@ static void test_nbd1_mmap_sentinels_hybrid_and_tree(void) {
     uint8_t *buf = build_synthetic_nbd1(&sz, 0);
     const char *tmp_path = "/tmp/test_nanobranch_synth.nbdag";
     FILE *fp = fopen(tmp_path, "wb");
-    assert(fp != NULL);
-    assert(fwrite(buf, 1, sz, fp) == sz);
+    NB_CHECK(fp != NULL);
+    NB_CHECK(fwrite(buf, 1, sz, fp) == sz);
     fclose(fp);
     free(buf);
 
     nb_bpdag_t *bd = nb_bpdag_open_mmap(tmp_path);
-    assert(bd != NULL);
+    NB_CHECK(bd != NULL);
     int32_t info[6] = {0};
     nb_bpdag_info(bd, info);
-    assert(info[0] == 16 && info[2] == 3 && info[3] == 4 && info[4] == 1);
+    NB_CHECK(info[0] == 16 && info[2] == 3 && info[3] == 4 && info[4] == 1);
 
     /* Sentinel check passes on matching vocab, fails on mismatched vocab */
-    assert(nb_bpdag_verify_vocab(bd, mock_lookup, NULL) == 1);
-    assert(nb_bpdag_verify_vocab(bd, mock_lookup_bad, NULL) == 0);
+    NB_CHECK(nb_bpdag_verify_vocab(bd, mock_lookup, NULL) == 1);
+    NB_CHECK(nb_bpdag_verify_vocab(bd, mock_lookup_bad, NULL) == 0);
 
     nb_ctx_t *ctx = nb_ctx_create(4096);
-    assert(ctx != NULL);
+    NB_CHECK(ctx != NULL);
     nb_ctx_set_bpdag(ctx, bd, -1);
 
     /* Seed history with open '(', newline, indent (8), then unseen var `x` (9): "for x in" */
@@ -212,36 +218,36 @@ static void test_nbd1_mmap_sentinels_hybrid_and_tree(void) {
     float out_c[8] = {0};
     int32_t out_tier[8] = {0};
     int n = nb_ctx_predict(ctx, 3, 6, out_t, out_c, out_tier);
-    assert(n == 3);
-    assert(out_t[0] == 4 && out_t[1] == 8 && out_t[2] == 6);
-    assert(out_tier[0] == 0);
+    NB_CHECK(n == 3);
+    NB_CHECK(out_t[0] == 4 && out_t[1] == 8 && out_t[2] == 6);
+    NB_CHECK(out_tier[0] == 0);
 
     nb_stats_t st;
     nb_ctx_get_stats(ctx, &st);
-    assert(st.bpdag_hits == 1);
-    assert(st.bpdag_ptype_hits[NB_PT_HYB_MID] == 1);
+    NB_CHECK(st.bpdag_hits == 1);
+    NB_CHECK(st.bpdag_ptype_hits[NB_PT_HYB_MID] == 1);
 
     /* Momentum wakeup sees BP-DAG hit after committing `in` (3) */
     int32_t tok_in = 3;
     nb_ctx_append_tokens(ctx, &tok_in, 1, 1);
-    assert(nb_ctx_has_momentum(ctx, 0.70f) == 1);
+    NB_CHECK(nb_ctx_has_momentum(ctx, 0.70f) == 1);
 
     /* 2-branch tree prediction emits primary chain + secondary branch `None` (11) with parent_idx=-1 */
     nb_tree_node_t tnodes[16];
     int nt = nb_ctx_predict_tree(ctx, -1, 16, 0.50f, tnodes);
-    assert(nt == 4);
-    assert(tnodes[0].token_id == 4 && tnodes[0].parent_idx == -1);
-    assert(tnodes[1].token_id == 8 && tnodes[1].parent_idx == 0);
-    assert(tnodes[2].token_id == 6 && tnodes[2].parent_idx == 1);
-    assert(tnodes[3].token_id == 11 && tnodes[3].parent_idx == -1);
+    NB_CHECK(nt == 4);
+    NB_CHECK(tnodes[0].token_id == 4 && tnodes[0].parent_idx == -1);
+    NB_CHECK(tnodes[1].token_id == 8 && tnodes[1].parent_idx == 0);
+    NB_CHECK(tnodes[2].token_id == 6 && tnodes[2].parent_idx == 1);
+    NB_CHECK(tnodes[3].token_id == 11 && tnodes[3].parent_idx == -1);
 
     /* Verify corrupted sentinel file fails verify_vocab */
     size_t sz_bad = 0;
     uint8_t *bad_buf = build_synthetic_nbd1(&sz_bad, 1);
     nb_bpdag_t *bd_bad = nb_bpdag_create_mem(bad_buf, sz_bad);
     free(bad_buf);
-    assert(bd_bad != NULL);
-    assert(nb_bpdag_verify_vocab(bd_bad, mock_lookup, NULL) == 0);
+    NB_CHECK(bd_bad != NULL);
+    NB_CHECK(nb_bpdag_verify_vocab(bd_bad, mock_lookup, NULL) == 0);
 
     nb_bpdag_destroy(bd_bad);
     nb_ctx_destroy(ctx);
@@ -252,17 +258,17 @@ static void test_nbd1_mmap_sentinels_hybrid_and_tree(void) {
 
 static void test_btb_and_tage(void) {
     nb_ctx_t *ctx = nb_ctx_create(4096);
-    assert(ctx != NULL);
+    NB_CHECK(ctx != NULL);
     int32_t p[] = {10, 20, 30, 40, 50, 60, 70, 80, 10, 20, 30, 40};
     nb_ctx_ingest_prompt(ctx, p, 12, 1);
     int32_t toks[8] = {0};
     float confs[8] = {0};
     int32_t tiers[8] = {0};
     int n = nb_ctx_predict(ctx, -1, 4, toks, confs, tiers);
-    assert(n >= 4);
-    assert(toks[0] == 50 && toks[1] == 60 && toks[2] == 70 && toks[3] == 80);
-    assert(tiers[0] == 0 && confs[0] > 0.70f);
-    assert(nb_ctx_has_momentum(ctx, 0.70f) == 1);
+    NB_CHECK(n >= 4);
+    NB_CHECK(toks[0] == 50 && toks[1] == 60 && toks[2] == 70 && toks[3] == 80);
+    NB_CHECK(tiers[0] == 0 && confs[0] > 0.70f);
+    NB_CHECK(nb_ctx_has_momentum(ctx, 0.70f) == 1);
     nb_ctx_destroy(ctx);
     printf("PASS test_btb_and_tage\n");
 }

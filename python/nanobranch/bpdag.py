@@ -275,19 +275,21 @@ def canonicalize_dynamic_ops(segs: Sequence[np.ndarray], tok_meta: np.ndarray) -
     for seg in segs:
         a = np.asarray(seg, dtype=np.int32).ravel()
         c = a.copy()
+        if a.size == 0:
+            out.append(c)
+            continue
+        in_range = (a >= 0) & (a < V)
+        fl = np.where(in_range, flags_arr[np.clip(a, 0, V - 1)], 0)
+        prev_nl = np.zeros(a.size, dtype=np.bool_)
+        if a.size > 1:
+            prev_nl[1:] = (fl[:-1] & NB_F_NEWLINE) != 0
+        idxs = np.flatnonzero(prev_nl & ((fl & NB_F_INDENT) != 0))
         cur_ind = -1
-        prev_nl = False
-        for i in range(a.size):
+        for i in idxs.tolist():
             tid = int(a[i])
-            if 0 <= tid < V:
-                fl = int(flags_arr[tid])
-                if prev_nl and (fl & NB_F_INDENT):
-                    if cur_ind >= 0 and tid == cur_ind:
-                        c[i] = NB_OP_INDENT
-                    cur_ind = tid
-                prev_nl = bool(fl & NB_F_NEWLINE)
-            else:
-                prev_nl = False
+            if cur_ind >= 0 and tid == cur_ind:
+                c[i] = NB_OP_INDENT
+            cur_ind = tid
         out.append(c)
     return out
 

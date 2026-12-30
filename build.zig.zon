@@ -1,6 +1,7 @@
 .{
     .name = .nanobranch,
     .version = "0.1.0",
+    .fingerprint = 0xd567fd6b2436c781,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
     .paths = .{

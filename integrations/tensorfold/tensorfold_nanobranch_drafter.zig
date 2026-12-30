@@ -49,7 +49,8 @@ pub const Drafter = struct {
     }
 
     /// Compatible with `suffix_drafter.Drafter.propose(tail, most, price)`.
-    /// `price` is fixed-point 0..65536 (matching TensorFold `odds.one`), converted to [0, 1].
+    /// `price_f32` is a normalized minimum step confidence in [0, 1]
+    /// (convert TensorFold `odds.one` fixed-point 0..65536 values via `@as(f32, @floatFromInt(p)) / 65536.0`).
     pub fn propose(self: *Drafter, tail: []const u32, most: usize, price_f32: f32) []const u32 {
         return self.inner.propose(tail, most, price_f32);
     }
@@ -59,3 +60,33 @@ pub const Drafter = struct {
         return self.inner.proposeTree(tail, max_nodes, min_conf);
     }
 };
+
+test "TensorFold Drafter adapter lifecycle, feed, commit, propose, proposeTree" {
+    const gpa = std.testing.allocator;
+    var d = try Drafter.init(gpa, null, .{
+        .tokens = 4096,
+        .drafts = 8,
+        .min_conf = 0.50,
+    });
+    defer d.deinit();
+
+    const Dummy = struct {
+        fn lookup(_: ?*anyopaque, _: i32) ?[]const u8 {
+            return "tok";
+        }
+    };
+    try std.testing.expect(d.verifyVocab(.{ .ctx = null, .func = Dummy.lookup }));
+
+    const prompt = [_]u32{ 10, 20, 30, 40, 50, 60, 70, 80, 10, 20, 30, 40 };
+    d.feed(&prompt);
+
+    const out = d.propose(&.{}, 4, 0.50);
+    try std.testing.expect(out.len >= 2);
+    try std.testing.expectEqual(@as(u32, 50), out[0]);
+    try std.testing.expectEqual(@as(u32, 60), out[1]);
+
+    d.commit(&[_]u32{50});
+    const tree = d.proposeTree(&.{}, 8, 0.40);
+    try std.testing.expect(tree.len >= 1);
+    try std.testing.expectEqual(@as(i32, -1), tree[0].parent_idx);
+}
