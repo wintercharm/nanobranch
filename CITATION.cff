@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use NanoBranch or cite this technical disclosure, please cite it as below."
+title: "NanoBranch: Zero-DRAM Token-Primitive Branch Prediction and GPU Reorder-Buffer Verification for Lossless LLM Inference"
+type: software
+version: "0.1.0-draft"
+date-released: "2026-12-29"
+license: Apache-2.0
+authors:
+  - family-names: Alam
+    given-names: Fouzan
+    alias: wintercharm
+keywords:
+  - speculative decoding
+  - branch prediction
+  - token primitives
+  - LLM inference
+  - Apple Silicon
+  - unified memory
+  - neural engine
+  - reorder buffer
+  - directed acyclic graph
+  - lossless decoding
+  - GatedDeltaNet
+  - MoE

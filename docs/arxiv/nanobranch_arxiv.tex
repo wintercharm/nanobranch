@@ -1,0 +1,321 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.68in,columnsep=0.22in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  rulecolor=\color{black!25},
+  xleftmargin=4pt,
+  xrightmargin=4pt
+}
+
+\title{\textbf{NanoBranch: Zero-DRAM Token-Primitive Branch Prediction and\\
+GPU Reorder-Buffer Verification for Lossless LLM Inference}}
+
+\author{
+  Fouzan Alam (wintercharm)\\
+  Independent Researcher\\
+  \texttt{License: Apache-2.0 (Open Prior Art)}
+}
+
+\date{December 29, 2026 \quad (\texttt{v0.1.0-draft})}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Single-stream autoregressive decoding of large Mixture-of-Experts (MoE) language models on unified-memory accelerators is fundamentally bounded by off-chip DRAM bandwidth. On an Apple M5 Max (128~GB LPDDR5X, 614~GB/s peak), decoding one token of \textsc{Qwen3.8-Flash-Next} (88.0~GiB active-sparse weights, 248{,}320-token vocabulary, 36 GatedDeltaNet recurrent layers and 12 sparse-attention layers) reads 6.36~GB of unique weights, imposing a 10.60~ms wire floor (94.3~tok/s ceiling) before KV reads or kernel dispatch overhead. Conventional speculative draft LLMs fail under tight memory and bus-contention budgets: we measure empirically that streaming a 134~MB neural network on the Apple Neural Engine (ANE) steals 138.9~GB/s ($-$28.9\%) directly from concurrent GPU DRAM reads due to hardware QoS preemption, while a standard 248{,}320-row draft output head (254.3~MB at 8-bit, 508.6~MB at FP16) exceeds the ANE's 24--32~MB on-die SRAM by 8--10$\times$.
+
+We introduce \textbf{NanoBranch}, a zero-DRAM-contention, CPU-microarchitecture-inspired Token-Primitive Branch Predictor (TPBP) paired with single-pass GPU Reorder Buffer (ROB) \cite{tomasulo1967efficient,smith1988implementing} verification. Analogous to cracking CISC macro-ops into RISC micro-ops, NanoBranch compresses Byte-Level BPE vocabularies into a tiny byte-plus-control primitive alphabet (289 primitives for Qwen3.8, an 859$\times$ head reduction; generalized to a universal 288-primitive ISA for cross-model portability). A two-plane shared-node graph fits entirely within the CPU Super-core 16~MB L2 cache: (i) a Myhill--Nerode minimized BPE DAWG (\textbf{4.41~MiB}, 137{,}729 nodes, 4.30$\times$ compression) enforcing 100.000\% valid dictionary outputs, and (ii) a workflow-adaptive \textbf{12+2-expert category-piped BP-DAG} (\textbf{8.77~MiB} mmap, 63{,}668 nodes, 2.38~$\mu$s p50) with out-of-sample hybrid portals, an orthogonal 16-bit structural FSM, and dynamic RISC opcodes (\texttt{OP\_INDENT}, \texttt{OP\_CLOSE}, \texttt{OP\_IDENT}). Combined with a 2-way CRC32C suffix BTB, an 8-table geometric TAGE predictor, and an optional \textbf{2.18--2.43~MiB} on-die ANE-SRAM primitive feature backbone (retaining \textbf{100.42\%} of GPU cold-DRAM bandwidth, 0.00~GB/s stolen), NanoBranch feeds a silicon-calibrated GPU ROB supporting both 0.0-ULP bit-identical greedy verification and provably exact point-mass rejection sampling for non-greedy decoding. On real 88.0~GiB \textsc{Qwen3.8-Flash-Next} weights, NanoBranch achieves \textbf{+30.6\%} speedup on live sampled JSON ($T=1.0, p=0.95, k=20$: 74.43 vs.\ 56.99~tok/s), \textbf{+20.8\% to +21.6\%} on live greedy JSON, \textbf{+18.9\%} on live greedy reasoning, \textbf{2.11--2.12$\times$} on in-context 16K greedy JSON (up to 116.7~tok/s), and \textbf{1.22--1.26$\times$} on 3-lane concurrent 16K streams (121.7--123.9~agg~tok/s), with \textbf{0.0\%} regression on novel prose controls. We further specify portable C99 integration across \texttt{llama.cpp}, \texttt{TensorFold}, \texttt{mlx-vlm}, and \texttt{Exo}/\texttt{mlx-lm}.
+\end{abstract}
+
+\section{Introduction}
+
+Memory-bandwidth-bound decoding imposes a hard physical ceiling on local large language model (LLM) serving. Even with custom fused Metal kernels, per-layer Hyper-Connection fusion, and sparse block selection, single-stream decode of an 88.0~GiB sparse MoE model (\textsc{Qwen3.8-Flash-Next}, 512 routed experts, top-10 routing) achieves 17.80--18.29~ms/token (54.7--56.2~tok/s) on an Apple M5 Max. Table~\ref{tab:wirefloor} decomposes the unique off-chip weight bytes transferred per single-lane token step: 4.26~GB of dense Q8 projections and 2.10~GB of routed W5/W6 MoE experts sum to 6.36~GB, yielding a 10.60~ms wire floor (94.3~tok/s) at 600~GB/s effective read bandwidth.
+
+\begin{table}[t]
+\centering
+\caption{Per-token unique off-chip weight reads for single-lane \textsc{Qwen3.8-Flash-Next} (UD58q6d, 88.0~GiB) decode on Apple M5 Max.}
+\label{tab:wirefloor}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrr}
+\toprule
+Decode Component (1 Token, 1 Active Lane) & Bytes Read & Floor @ 600~GB/s \\
+\midrule
+Dense Q8 (36 GDN, 12 QSA, 48 shared, 96 HC, PLE, \texttt{lm\_head}) & 4.26~GB & 7.10~ms \\
+Routed MoE (48 layers $\times$ 10/512 experts, W5/W6 gs=64) & 2.10~GB & 3.50~ms \\
+\midrule
+\textbf{Total Unique Weight Read Floor} & \textbf{6.36~GB} & \textbf{10.60~ms (94.3~tok/s)} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Breaking past the single-token wire floor without sacrificing weight or KV-cache precision requires changing the \emph{data-amortization ratio}: streaming the 6.36~GB weights once while verifying $R = 1 + W$ tokens in parallel and retiring $1 + E[\text{accepted}]$ exact tokens. Speculative decoding \cite{leviathan2023fast,chen2023accelerating} achieves this when drafting is cheap relative to verification. Yet on unified-memory Apple Silicon systems running at tight memory limits (e.g., 103.62~GiB worst-case across $3\times 128$K \texttt{bf16} KV lanes under a 105.40~GiB working-set line), conventional draft LLMs and auxiliary heads \cite{cai2024medusa,li2024eagle,li2025eagle3,deepseek2024v3} face three severe obstacles:
+\begin{enumerate}
+  \item \textbf{Unified-memory NPU QoS preemption.} CPU, GPU, and Apple Neural Engine (ANE) share one LPDDR5X memory controller. Section~\ref{sec:contention} shows empirically that ANE holds hardware QoS priority over the GPU: every 1~GB/s of off-chip ANE traffic reduces concurrent GPU DRAM bandwidth almost 1-for-1.
+  \item \textbf{Vocabulary head SRAM overflow.} A draft \texttt{lm\_head} of shape $1024 \times 248{,}320$ consumes 508.6~MB in FP16 (254.3~MB in 8-bit LUT), exceeding M5 Max's 24--32~MB on-die ANE SRAM by 8--10$\times$ and forcing every draft step to spill to LPDDR5X.
+  \item \textbf{Headroom and recurrent rollback.} Only 1.78~GiB of memory headroom remains below the system line, and 36 of 48 layers are GatedDeltaNet linear-attention recurrences \cite{yang2025gated} (108~MiB/lane fixed state) that cannot be sliced backward like a standard KV cache upon misprediction.
+\end{enumerate}
+
+Model-free retrieval and suffix-matching drafters \cite{saxena2023prompt,he2024rest,fu2024break,hu2024sam,gerganov2023llamacpp} avoid draft-model VRAM entirely, but pure exact-match buffers (such as \texttt{ngram-mod}) suffer near-zero hit rates on cold prompts and unseen variable names, while monolithic flat tables waste cache capacity and cannot disambiguate continuation branches across coding, JSON, math, and reasoning workflows.
+
+\paragraph{Contributions.}
+This paper introduces \textbf{NanoBranch} (implemented and verified as TPBP+ROB on Apple M5 Max silicon) with five contributions:
+\begin{itemize}
+  \item \textbf{RISC token-primitive decomposition and zero-DRAM SRAM residency:} Compressing 248{,}320 Byte-BPE macro-tokens into 289 micro-op primitives (859$\times$ head reduction; universal 288-op ISA for cross-model packs) enables a 2.18--2.43~MiB on-die ANE-SRAM feature backbone that retains 100.42\% of concurrent GPU cold-DRAM bandwidth (0.00~GB/s stolen).
+  \item \textbf{Two-plane shared-node graph inside 16~MB CPU L2:} A Myhill--Nerode minimized BPE DAWG (4.41~MiB, 4.30$\times$ smaller than the prefix trie) enforces 100.000\% valid token IDs, while a 12+2-expert category-piped BP-DAG (8.77~MiB mmap, 2.38~$\mu$s p50) combines out-of-sample (OOS) hybrid portals, an orthogonal 16-bit structural FSM, and dynamic RISC opcodes (\texttt{OP\_INDENT}, \texttt{OP\_CLOSE}, \texttt{OP\_IDENT}).
+  \item \textbf{Dual-timescale zero-GPU live adaptation:} A systematic sweep over rolling adaptation windows $W \in [256, 50{,}000]$ uncovers a non-monotonic ``dead valley'' ($W \approx 2.5\text{K}--5\text{K}$) separating fast-head (256--512) and slow-generalist (10K--50K) regimes, motivating a 79.0~KiB CPU-L1 online head paired with an atomic 3-slot ANE FP16 hot-swapper.
+  \item \textbf{Silicon-calibrated GPU ROB and exact sampled rejection:} Single-pass register-lean verification kernels (\texttt{robwide}, \texttt{robwidehc}, \texttt{robwidemoe}) map burst depth to hardware register cliffs ($R \le 11$ sweet spot, $R \le 16$ unlocked), pair $O(1)$ sparse-KV rollback with projection-saved zero-weight GatedDeltaNet replay, and prove exact distributional preservation for sampled decoding via point-mass rejection.
+  \item \textbf{Portable C99 architecture across four runtimes:} A single-file C99 core (\texttt{libnanobranch}) with \texttt{NBD1} sentinel vocab checking targets \texttt{llama.cpp}, \texttt{TensorFold}, \texttt{mlx-vlm}, and \texttt{Exo}/\texttt{mlx-lm}, released under Apache~2.0 as permanent open prior art.
+\end{itemize}
+
+\section{Background and Unified-Memory Contention Trap}
+\label{sec:contention}
+
+\subsection{Why Off-Chip ANE Drafting Hurts GPU Decode}
+We empirically probed LPDDR5X bandwidth contention on Apple M5 Max (40 GPU cores, 16-core ANE, 128~GB unified memory) by streaming a 512~MiB incompressible buffer on the GPU (exceeding the 48--64~MB system-level cache) concurrently with a 134~MB FP16 Core ML model executing continuously on the ANE (\texttt{CPU\_AND\_NE}). Table~\ref{tab:qos} shows the measured result.
+
+\begin{table}[t]
+\centering
+\caption{Empirical M5 Max LPDDR5X contention: streaming a 134~MB cold-DRAM ANE model versus a 2.18~MiB on-die ANE-SRAM LUT-8 primitive predictor.}
+\label{tab:qos}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Workload Configuration & GPU DRAM BW & ANE BW & Retained GPU BW \\
+\midrule
+GPU solo (512~MiB cold stream) & 481.30~GB/s & --- & 100.00\% \\
+ANE solo (134~MB FP16 model) & --- & 132.60~GB/s & --- \\
+GPU + ANE (134~MB cold DRAM) & 342.40~GB/s & 131.90~GB/s & \textbf{71.14\% ($-$28.86\%)} \\
+\midrule
+GPU solo (contention ABBA control) & 467.50~GB/s & --- & 100.00\% \\
+GPU + NanoBranch T2 (2.18~MiB LUT-8) & \textbf{469.48~GB/s} & $\approx$0~GB/s ext. & \textbf{100.42\% (0 stolen)} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Because the ANE achieves 99.5\% of its solo throughput (131.90 vs.\ 132.60~GB/s) while forcing the GPU down by 138.90~GB/s ($-$28.86\%), any drafter spilling past the ANE's 24--32~MB on-die SRAM degrades target verification nearly 1-for-1. Conversely, fitting the predictor strictly inside on-die SRAM yields 100.42\% GPU cold-DRAM retention (0.00~GB/s stolen across 32{,}294 concurrent ANE invocations at p50 = 0.166~ms, 6{,}039~calls/s).
+
+\subsection{Token-Stream Predictability Without Private Text}
+To size data structures realistically without train/test leakage, we computed aggregate integer token-ID statistics over local SnowBot SSD prefix-cache snapshots grouped strictly by conversation root (first two \texttt{<|im\_end|>} turns) prior to splitting. Across 326{,}684 \textsc{Qwen3.8-Flash-Next} assistant tokens (188{,}043 thinking, 138{,}641 response), only 2{,}749 unique tokens (1.11\% of the 248{,}320 vocabulary) cover 90.0\% of traffic, 4{,}439 (1.79\%) cover 95.0\%, 7{,}700 (3.10\%) cover 99.0\%, and 10{,}328 (4.16\%) cover 100.0\%. On strictly root-disjoint held-out turns (32{,}001 Q3.8 agent tokens; 10{,}887 Q4-35B OCR tokens), simple online suffix matching alone reached 30.56\% and 33.56\% top-1 accuracy (34.39\% combined with static TAGE on Q3.8 agent turns); gating drafts at confidence $\ge 0.80$ yielded 75.0\% hit-1 and 3.25~tok/verify (3.52~tok/verify at $\ge 0.90$). All public \texttt{NanoBranch} artifacts described in Section~\ref{sec:engines} are compiled solely from clean, permissively licensed open corpora with zero local cache data.
+
+\section{NanoBranch Architecture}
+
+NanoBranch strictly partitions drafting and verification across three hardware domains: (1) CPU Super-core L1/L2 SRAM (16~MB), (2) optional on-die NPU/ANE SRAM (24--32~MB), and (3) GPU/target verifier executing the Reorder Buffer.
+
+\subsection{RISC Token-Primitive Decomposition and Plane 1 DAWG}
+
+Examining \textsc{Qwen3.8-Flash-Next}'s \texttt{tokenizer.json} reveals a bijection between 248{,}044 Byte-Level BPE tokens plus 33 added special/control tokens (248{,}320 padded \texttt{lm\_head} rows) and exactly $256 + 33 = 289$ atomic primitives (859$\times$ smaller output alphabet). A $[384 \rightarrow 289]$ 8-bit projection head requires just 111~KB rather than 254.3~MB. (For cross-model portability in the open-source release, we standardize on a universal \textbf{288-primitive ISA}: 256 raw UTF-8 bytes plus 32 canonical control slots so a single $\approx$2.5~MiB Tier-2 backbone serves every tokenizer family.)
+
+Unconstrained byte prediction can emit invalid UTF-8 or non-canonical BPE splits. A standard Canonical BPE Prefix Tree contains 591{,}554 nodes (7.33~MiB, strictly $\text{in-degree}=1$). Applying exact Myhill--Nerode suffix minimization \cite{daciuk2000incremental} merges isomorphic endings into \textbf{Plane 1: \texttt{MinimizedBPEDAWG}}, compressing the transducer \textbf{4.30$\times$} to \textbf{137{,}729 shared nodes} (\textbf{4.41~MiB}), with 17{,}832 nodes having $\text{in-degree} > 1$ (maximum in-degree 41{,}932). Augmenting each edge with an \texttt{edge\_rank\_delta} yields an $O(1)$ path-rank bijection \texttt{rank\_to\_tid[rank]} preserving 100.000\% of all 248{,}077 valid tokens with zero vocabulary censorship (verified 5{,}063/5{,}063 round-trip and 3{,}000/3{,}000 valid constrained decodes across 1{,}000 random logit matrices at \textbf{p50 = 4.50~$\mu$s} per 3-token burst). Multi-token pure-C decoding reaches 7.90--9.59~$\mu$s (5~tok), 9.63--14.47~$\mu$s (8~tok), and 12.22--13.91~$\mu$s (10~tok).
+
+\subsection{Plane 2: 12+2-Expert Category-Piped BP-DAG}
+
+Trees duplicate continuations across workflows and fail immediately upon encountering an out-of-sample (OOS) identifier, number, or key (e.g., \texttt{for batch\_idx in}). \textbf{Plane 2 (\texttt{SharedNodePipedBPDAG})} replaces duplicated per-expert tries with a single \textbf{8.77~MiB mmap} directed acyclic graph spanning 12 themed experts (\texttt{CODE\_PY}, \texttt{CODE\_C\_SYS}, \texttt{CODE\_WEB}, \texttt{SHELL\_SQL\_OPS}, \texttt{JSON\_TOOL}, \texttt{MATH\_LATEX}, \texttt{QUANT\_TABLE}, \texttt{MD\_TECH\_DOC}, \texttt{THINK\_REASON}, \texttt{PROSE\_EXPOS}, \texttt{PROSE\_CREATIVE}, \texttt{MULTILINGUAL\_DATA}) plus 2 always-active shared experts (\texttt{SHARED\_STRUCT}, \texttt{SHARED\_LANG}). Table~\ref{tab:topo} contrasts the four structural families.
+
+\begin{table}[t]
+\centering
+\caption{Topology comparison on \textsc{Qwen3.8-Flash-Next} (248{,}320-token vocab). Combining Plane~1 DAWG and Plane~2 BP-DAG totals 13.18~MiB, fitting inside M5 Max's 16~MB CPU Super-core L2.}
+\label{tab:topo}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llrrl}
+\toprule
+Structure & Topology & Nodes & Size & Key Property \\
+\midrule
+BPE Prefix Tree & Tree ($\text{in}=1$) & 591{,}554 & 7.33~MiB & Suffixes duplicated \\
+7-Table \texttt{PHB1} & Lexical 3-gram hash & --- & 15.42~MiB & Dies on OOS vars \\
+\textbf{Plane 1: BPE DAWG} & Minimized DAG & \textbf{137{,}729} & \textbf{4.41~MiB} & 4.30$\times$, 100\% vocab \\
+\textbf{Plane 2: BP-DAG} & Piped Macro-DAG & \textbf{63{,}668} & \textbf{8.77~MiB} & OOS + 12+2 experts \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+BP-DAG introduces four microarchitectural mechanisms:
+\begin{enumerate}
+  \item \textbf{Branched-input OOS hybrid portals ($\text{in-degree} > 1$).} Every token is mapped deterministically to one of 32 morphological/syntactic categories (\texttt{IDENT\_SNAKE}, \texttt{NUM\_FLOAT}, \texttt{JSON\_KEY}, etc.). Four-way set-associative 64-byte cache-line portal slots store 27{,}225 calibrated triggers across lexical and hybrid templates: \texttt{P\_LEX3} (18{,}172), \texttt{P\_HYB\_MID} (2{,}307), \texttt{P\_HYB\_LEFT} (3{,}158), and \texttt{P\_LEX2} (3{,}588) (plus \texttt{P\_HYB\_RGHT} and \texttt{P\_CAT3} reserved in the format). Both exact and abstracted portals converge onto the same 63{,}668 Macro-DAG nodes (7{,}260 nodes with $\text{in-degree} > 1$).
+  \item \textbf{Category-piped outputs ($\text{out-degree} > 1$).} At 182 branching shared junctions (e.g., after \texttt{return\ }), a compact 4-byte \texttt{pipe\_entry} indexed by $\texttt{pipe\_lut}[\text{expert}][\text{cat}] \in [0, 15]$ selects top-1 \emph{and} top-2 outgoing edges with calibrated Q8 conditional confidences in $O(1)$ without graph duplication.
+  \item \textbf{Orthogonal 16-bit structural FSM.} Tracks code-fence language tokens for zero-lag expert locking (e.g., \texttt{\textasciigrave\textasciigrave\textasciigrave python}) and factorizes \texttt{<think>} as a co-expert bit rather than overwriting the content domain.
+  \item \textbf{Dynamic RISC opcodes.} Three live FSM registers (\texttt{cur\_indent\_tok}, \texttt{delim\_stack[16]}, \texttt{recent\_ident\_tok}) allow shared continuation edges to emit context-specific tokens via virtual opcodes \texttt{OP\_INDENT} (\texttt{0xFF0001}), \texttt{OP\_CLOSE} (\texttt{0xFF0002}), and \texttt{OP\_IDENT} (\texttt{0xFF0003}).
+\end{enumerate}
+
+On strictly disjoint \textsc{Qwen3.8-Flash-Next} greedy validation (4{,}592 tokens, 0.000\% 12-gram overlap), BP-DAG executes at \textbf{p50 = 2.38~$\mu$s} and achieves \textbf{9.23--10.15} accepted tokens per 100 generated tokens---double a 16~MiB monolithic phrase table (5.01) and \textbf{+36.6\%} above the 7-table 15.42~MiB \texttt{PHB1} baseline (7.43) in 43\% less RAM, with 84.6\% wake precision across 117 wakes. Notably, OOS hybrid portals \emph{outperform} exact lexical 3-grams: \texttt{P\_HYB\_LEFT} reaches \textbf{74.6\%} precision (1.86~acc/hit) and \texttt{P\_HYB\_MID} reaches \textbf{73.7\%} precision (1.47~acc/hit), versus \textbf{66.9\%} (1.41~acc/hit) for \texttt{P\_LEX3}.
+
+\subsection{Tier-0a Suffix BTB, Tier-1 TAGE, and Tier-2 Live Adaptation}
+
+Alongside Plane~2, \textbf{Tier-0a} maintains a 2-way set-associative rolling context suffix BTB ($k \in \{16, 10, 6, 4, 3\}$, up to 262{,}144 tokens, hardware ARMv8 \texttt{CRC32C}, \texttt{TPBP\_MAX\_DRAFT}=16), and \textbf{Tier-1} maintains 8 geometric-history TAGE tables \cite{seznec2006tage} ($L \in \{1,2,3,5,8,13,21,25\}$, 16-bit tag, 3-bit saturating confidence, 4.00~MiB in CPU L2). Measured latency is 0.71~ms to ingest a 16K prompt, \textbf{p50 = 2.62~$\mu$s} per predict, and \textbf{p50 = 1.25~$\mu$s} per online update.
+
+For residual misses on non-prose single-lane turns, \textbf{Tier-2} uses a 1.26M-parameter split causal dilated \texttt{Conv2d} backbone ($\text{dilation}=(1,3,9)$, 53-primitive zero-hole receptive field). Direct FP16 Core ML compilation produces a \textbf{2.43--2.50~MiB} \texttt{.mlmodelc} artifact ($<$10\% of ANE SRAM) in \textbf{0.43--0.49~s} (\textbf{20.4$\times$ faster} than 8.79~s k-means LUT-8 compilation), running in \textbf{0.116~ms} on ANE ($\cos=0.999995$, SQNR = 50.11~dB, 12/12 horizon top-1 match vs.\ FP32 CPU). A 40{,}460-parameter (\textbf{79.0~KiB} FP16) CPU-L1 \texttt{InstantPrimitiveHead} predicts in 4.7~$\mu$s and updates asynchronously via anchored RMSProp in 68.3~$\mu$s. Tier-2 is capped at $W_{\max}=1$ behind Tier-0/1 (36.1--38.5\% residual acceptance vs.\ 17.8\% ROB break-even). Pluggable backbones allow live switching among \texttt{ane} ($\approx$0.16~ms E2E pipe worker, $<$45~MiB RSS), \texttt{cpu} (Accelerate/AMX, 0.46~ms), \texttt{gpu} (in-process compiled MLX FP16, 0.55~ms, CPU mirror for thread safety), \texttt{cpu-only} (Tier-0/1 only), and \texttt{off}.
+
+\paragraph{Non-monotonic live adaptation window sweep.}
+We evaluated rolling-window full-backbone adaptation $W \in \{256, 512, 1\text{K}, 2.5\text{K}, 5\text{K}, 10\text{K}, 20\text{K}, 25\text{K}, 50\text{K}\}$ against the 79.0~KiB instant L1 head (Option~A) and combined Dual-Timescale (Option~A+B) on two file-disjoint task-switching schedules: Schedule~A (50{,}000 tokens, $20 \times 2{,}500$ episodes across 5 unseen domains) and Schedule~B (20{,}000 tokens, $25 \times 800$ rapid switches). Combined A+B exhibited a consistent \textbf{dead valley} at $W = 2{,}500\text{--}5{,}000$ (Schedule~A standalone: 59.87/59.62~tok/s; Schedule~B: 58.32~tok/s) below both the fast peak at $W = 256\text{--}512$ (60.43--60.53~tok/s Schedule~A; 58.99 Schedule~B) and the slow generalist peak at $W = 10\text{K}\text{--}50\text{K}$ (59.65--59.98~tok/s Schedule~A; 58.91 Schedule~B; 3-tier combined peak 66.68--66.70~tok/s on Schedule~A and 64.02 on Schedule~B vs.\ 66.06/63.38 BTB+TAGE control). In production serving, periodic background deep rebuilds default off (\texttt{DEEP\_ADAPT=0}) to eliminate background Core ML compile contention; previously 21 mid-benchmark ANE swaps penalized single-stream latency.
+
+\section{GPU Reorder Buffer and Lossless Verification}
+
+\subsection{Dynamic Issue Controller and Zero-Sync Cooldown}
+Let $T(R)$ be the measured target verify latency for $R = W + 1$ total rows, $T_{\text{replay}}$ be the recurrent partial-replay cost, and $p_1, \dots, p_W$ be calibrated step-wise hit probabilities. The issue controller minimizes expected amortized ms/token:
+\begin{equation}
+E[\text{ms/tok} \mid W] = \frac{T(W+1) + \left(1 - \prod_{i=1}^{W} p_i\right) T_{\text{replay}}}{1 + \sum_{j=1}^{W} \prod_{i=1}^{j} p_i}.
+\end{equation}
+For high-entropy misses, exponential backoff bounds cooldown at $\le 8$ steps (1-lane) or $\le 16$ steps (multi-lane), while a $<1~\mu$s CPU-only \texttt{nb\_has\_momentum} probe (0.68 threshold; 0.72--0.75 BP-DAG wake) cancels cooldown immediately without synchronizing the GPU when burst-worthy BTB ($k \ge 4$), TAGE ($L \ge 5$), or BP-DAG patterns appear.
+
+\subsection{Single-Pass Wide Kernels and Hybrid State Rollback}
+In our Apple M5 Max reference implementation (\textsc{Qwen3.8-Flash-Next}), verifying $R \in [5, 16]$ tokens via 4-row chunks re-reads 3.97~GB of dense Q8 weights 2--4$\times$. Register-lean single-pass Metal kernels (\texttt{robwide}, \texttt{robwidehc}, \texttt{robwidemoe}) read every weight pack \emph{once} by streaming activations from M5 Max's 128~KB per-core L1D, keeping running \texttt{head\_2stage\_argmax} state in 384~B threadgroup SRAM, and switching rows-per-SIMDgroup from $\text{RPS}=2$ ($R \in [5, 11]$) to $\text{RPS}=1$ ($R \in [12, 16]$) to stay below M5 Max's 40-register occupancy plateau (and avoid the $\ge 64$-register valley). Isolated dense linear cold-DRAM speedups reach 1.77$\times$ ($R=6$), 1.44$\times$ ($R=8$), 1.55$\times$ ($R=10$), and 1.31$\times$ ($R=12$).
+
+Intra-burst causality across the three stateful components preserves 0.0-ULP bit-identity against serial 1-token execution:
+\begin{itemize}
+  \item \textbf{GatedDeltaNet (36 layers):} Token-independent projections run once ($p_{\text{seq}}$, $\approx$4.5~MiB). A sequential kernel (\texttt{\_GDN\_SEQ}, 6.06~KB threadgroup SRAM $\ll$ 9.0~KB Tier-1 cliff; chained for $R > 4$) executes steps $0 \dots R-1$ in exact serial arithmetic order while leaving pre-burst state (110.2~MiB) untouched. Full accept swaps pointers (0.00~ms); partial rejection replays \emph{only} the accepted prefix from saved projections (\textbf{0.93~ms} 1-lane, \textbf{2.14--2.36~ms} 3-lane, zero weight reads).
+  \item \textbf{Sparse Attention (12 QSA layers):} Causal $R$-query block scoring respects exact step boundaries $\lfloor (\text{idx\_off} + r + 1)/4 \rfloor$. Commit or rollback resets scalar offsets in \textbf{0.00~ms} (zero copies).
+  \item \textbf{PLE N-gram Injection (layer 2):} Batches $16 \times R$ SSD-mapped gathers behind layer 0 and retains $\approx$120~KB of depthwise \texttt{short\_conv} taps for $<0.02$~ms rollback.
+\end{itemize}
+An audit of 4{,}907 kernel inputs (440 sites, plus 150/164 sites at $R=16$ 1-lane and 3-lane) confirmed \textbf{0 hidden GPU buffer copies}. Worst-case $3 \times 128$K memory rises by only +0.11~GiB (103.73/105.40~GiB; +172.2~MiB peak at $R=4$ 1-lane).
+
+\subsection{Exact Lossless Point-Mass Rejection Sampling}
+
+Production agent workloads frequently sample with temperature $T > 0$ (e.g., $T=1.0, p=0.95, k=20$). Standard draft-distribution rejection sampling simplifies to a zero-overhead point-mass test when NanoBranch proposes a single deterministic token $d$.
+
+\begin{theorem}[Exact Point-Mass Rejection Sampling]
+Let $P$ be any discrete target token distribution over vocabulary $\mathcal{V}$ (post temperature, top-$k$, and top-$p$ truncation), and let $d \in \mathcal{V}$ be any deterministic candidate token proposed independently of the verification random draw. Define the verifier procedure:
+\begin{enumerate}
+  \item Accept $Y = d$ with probability $\alpha = P(d)$.
+  \item Otherwise (with probability $1 - P(d)$, when $P(d) < 1$), draw $Y$ from the residual distribution $P_{\mathrm{res}}(x) = P(x) / (1 - P(d))$ for $x \in \mathcal{V} \setminus \{d\}$ (and $P_{\mathrm{res}}(d) = 0$).
+\end{enumerate}
+Then $Y$ is distributed \emph{exactly} according to $P$: $\Pr[Y = x] = P(x)$ for all $x \in \mathcal{V}$.
+\end{theorem}
+
+\begin{proof}
+For $x = d$, the residual branch assigns zero mass to $d$, so $\Pr[Y = d] = \alpha = P(d)$. For any $x \in \mathcal{V} \setminus \{d\}$, if $P(d) = 1$ then $P(x) = 0$ and the residual branch executes with probability $0$, giving $\Pr[Y = x] = 0 = P(x)$. Otherwise $1 - P(d) > 0$, so
+\[
+\Pr[Y = x] = (1 - \alpha) \cdot P_{\mathrm{res}}(x) = (1 - P(d)) \cdot \frac{P(x)}{1 - P(d)} = P(x). \qedhere
+\]
+\end{proof}
+
+Applying this test sequentially across burst positions $r = 0, \dots, W-1$ stops at the first rejection (committing its exact residual draw $Y_r$ as the bonus token) or accepts all $W$ drafts and draws $Y_W \sim P_W$ normally. Because NanoBranch introduces no draft density $Q$ to ratio against, it avoids storing draft logits and preserves exact target marginals across both greedy ($T=0$) and stochastic decoding (verified max error $< 0.005$ across 50{,}000 empirical draws).
+
+\section{Empirical Silicon Evaluation}
+
+All full-model benchmarks ran on an Apple M5 Max (128~GB LPDDR5X, 40 GPU cores, 16-core ANE, macOS 27.3.1 Build 26C91, MLX 0.32.2 \cite{hannun2023mlx}, fans held at 50\%) serving the production 88.0~GiB \textsc{Qwen3.8-Flash-Next-UD58q6d} checkpoint (\texttt{bf16} KV, zero precision reduction, zero MTP).
+
+\subsection{Single-Pass ROB Verify Curve ($R = 1\dots 16$)}
+
+Table~\ref{tab:robcurve} reports real 88.0~GiB verify latency at 16K sparse QSA context. On 1-lane, $\text{RPS}=2$ reaches peak theoretical efficiency at \textbf{$R=11$} (54.89~ms, 200.4~tok/s ceiling); transitioning $\text{RPS}=2 \rightarrow 1$ at $R=12$ introduces a $+$11.78~ms step before stabilizing at 196.9~tok/s ($R=16$). On 3-lane concurrent $3\times 16$K, \texttt{[3,3,3]} ($R_{\text{total}}=9$) peaks at 47.88~ms (188.0~agg~tok/s ceiling). Ratified defaults therefore cap total rows per pass at $R_{\text{total}} = \sum_b (1 + W_b) \le 11$ across up to 3 active lanes ($W_{\text{1L}} \le 10$, $W_{\text{ML}} \le 4$), stepping aside automatically at 4--12 busy lanes so real batched requests amortize weights without stalling.
+
+\begin{table}[t]
+\centering
+\caption{Measured 88.0~GiB \textsc{Qwen3.8-Flash-Next} @ 16K single-pass verify latency and theoretical ceiling (0.0-ULP exact, 0 hidden copies).}
+\label{tab:robcurve}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrr|lrr}
+\toprule
+1-Lane $R$ ($W$) & $T$ (ms) & Max tok/s & 3-Lane Shape ($R$) & $T$ (ms) & Max agg \\
+\midrule
+$R=1$ (0) & 18.29 & 54.7 & $[1,1,1]$ (3) & 27.53 & 109.0 \\
+$R=4$ (3) & 28.75 & 139.1 & $[2,2,2]$ (6) & 34.68 & 173.0 \\
+$R=8$ (7) & 44.88 & 178.3 & \textbf{$[3,3,3]$ (9, peak)} & \textbf{47.88} & \textbf{188.0} \\
+\textbf{$R=11$ (10, peak)} & \textbf{54.89} & \textbf{200.4} & $[4,4,4]$ (12, \texttt{RPS=1}) & 67.25 & 178.4 \\
+$R=12$ (11, \texttt{RPS=1}) & 66.67 & 180.0 & $[5,5,5]$ (15, \texttt{RPS=1}) & 91.19 & 164.5 \\
+$R=16$ (15, \texttt{RPS=1}) & 81.25 & 196.9 & $[6,5,5]$ (16, \texttt{RPS=1}) & 103.26 & 154.9 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Bit-exactness (\texttt{mx.array\_equal}) passed 100.000\% of all greedy tokens, all 48 layer caches (QSA K/V, indexer keys/positions/blocks, 36 GDN conv/state, PLE taps), and the subsequent serial token across all $R \in \{2,3,4\} \times \text{keep} \in [1, R]$ configurations on both dense (511-token) and sparse 4-token block-boundary (16{,}383-token) contexts.
+
+\subsection{Multi-Theme Greedy, 3-Lane Concurrent, and Live 5-Mode A/B}
+
+Table~\ref{tab:themes} summarizes representative results from the 12-theme 16K greedy battery (192~tok/theme) and 3-lane concurrent $3\times 16$K battery (128~tok/stream). BP-DAG improves OOS JSON tool calls by +9.5\% over the earlier \texttt{Prev12} predictor, OOS shell/SQL ops by +8.9\%, OOS quantitative tables by +6.7\%, and code edits by +4.0\%, while maintaining 0.0\% regression on novel prose controls.
+
+\begin{table*}[t]
+\centering
+\caption{Selected 16K greedy ABBA benchmarks (1-lane: 192~tok/theme; 3-lane: $3\times 128$~tok) on real 88.0~GiB \textsc{Qwen3.8-Flash-Next}. Every row verified 100.000\% bit-identical to serial decoding.}
+\label{tab:themes}
+\begin{tabular}{lrrrrc}
+\toprule
+Workload (16K Context) & Serial & \texttt{Prev12} & \texttt{PHB1} (15.4M) & \textbf{BP-DAG (8.77M)} & Speedup vs.\ Serial \\
+\midrule
+\texttt{05b\_json\_in\_ctx} (1L, \texttt{ROB-8} / \texttt{BP-DAG}) & 53.4 & 108.9 & 113.6 & \textbf{110.0} (\texttt{W11}=112.7) & \textbf{2.06$\times$} (\textbf{2.12$\times$} ROB-8: 116.7) \\
+\texttt{08\_md\_ocr\_in\_ctx} (1L, \texttt{MD\_TECH\_DOC}) & 49.5 & 59.4 & 59.4 & \textbf{60.2} & \textbf{1.21$\times$} \\
+\texttt{09\_think\_math\_oos} (1L, \texttt{MATH\_LATEX}) & 51.6 & 61.3 & 60.7 & 59.8 (\texttt{W7}=63.0) & \textbf{1.22$\times$} (\texttt{W7}; 1.24$\times$ gated) \\
+\texttt{03\_ts\_web\_oos} (1L, \texttt{CODE\_WEB}) & 49.1 & 56.7 & 57.5 & \textbf{57.9} & \textbf{1.18$\times$} \\
+\texttt{05\_json\_tool\_oos} (1L, \texttt{JSON\_TOOL}) & 50.6 & 53.7 & 54.6 & \textbf{58.8} (61.1 gated) & \textbf{1.16$\times$} (\textbf{1.23$\times$} gated) \\
+\texttt{06\_math\_latex\_oos} (1L, \texttt{MATH\_LATEX}) & 49.0 & 52.5 & 53.8 & \textbf{54.5} & \textbf{1.11$\times$} \\
+\texttt{10\_code\_edit\_ctx} (1L, \texttt{CODE\_PY}) & 48.8 & 52.1 & 52.8 & \textbf{54.2} & \textbf{1.11$\times$} \\
+\texttt{07\_quant\_tbl\_oos} (1L, \texttt{QUANT\_TABLE}) & 49.7 & 50.0 & 52.0 & \textbf{53.3} & \textbf{1.07$\times$} \\
+\texttt{04\_shell\_ops\_oos} (1L, \texttt{SHELL\_SQL\_OPS}) & 48.0 & 45.7 & 47.1 & \textbf{49.7} & \textbf{1.04$\times$} (+8.9\% vs.\ Prev12) \\
+\midrule
+3L \texttt{3x\_struct\_deep} ($3\times 16$K, agg tok/s) & 84.3 & 97.2 & 99.5 & \textbf{99.6} (123.9 \texttt{ROB-12}) & \textbf{1.18$\times$} (\textbf{1.22$\times$} ROB-12) \\
+3L \texttt{3x\_asym\_drop} (2-Struct+1-Novel, agg) & 79.5 & 96.5 & 98.1 & \textbf{98.2} (121.7 \texttt{ROB-12}) & \textbf{1.24$\times$} (\textbf{1.26$\times$} ROB-12) \\
+3L \texttt{3x\_novel\_ctrl} (control, agg tok/s) & 82.0 & 82.3 & 82.2 & \textbf{81.8} (95.3/93.4 gated) & \textbf{1.00$\times$} (0\% regression) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:modes} shows the clean idle-server 5-mode live-switching A/B (\texttt{DEEP\_ADAPT=0}, peak 89.49~GiB, zero lingering ANE workers), including live agent-default sampling ($T=1.0, p=0.95, k=20$). The \texttt{ane} default achieves \textbf{74.43~tok/s (+30.6\%, 81/92 accepted)} on sampled structured JSON while keeping zero CPU AMX or GPU queue contention. Notably, \texttt{cpu-only} (zero neural net, zero subprocess) captures +25.4\% sampled JSON and +21.6\% greedy JSON in $<$1~ms switch time, confirming that the L2-resident C front-end carries the majority of multi-token bursts while the 2.43~MiB ANE-SRAM backbone lifts residual novelty.
+
+\begin{table}[t]
+\centering
+\caption{Clean idle-server 5-mode live A/B (tok/s, \textsc{Qwen3.8-Flash-Next} 88.0~GiB). Greedy runs verified SHA-256 identical to \texttt{off}.}
+\label{tab:modes}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+Mode & Switch & Struct $T{=}1$ & Prose $T{=}1$ & Struct $T{=}0$ & Reason $T{=}0$ \\
+\midrule
+\textbf{\texttt{ane}} (default) & 625.0~ms & \textbf{74.43 (+30.6\%)} & \textbf{56.85 (+0.7\%)} & 68.36 (+20.8\%) & \textbf{67.00 (+18.9\%)} \\
+\texttt{cpu-only} & 0.7~ms & 71.47 (+25.4\%) & 56.69 (+0.4\%) & \textbf{68.80 (+21.6\%)} & 66.94 (+18.8\%) \\
+\texttt{gpu} (MLX FP16) & 3.2~ms & 66.79 (+17.2\%) & 56.57 (+0.2\%) & 68.40 (+20.9\%) & 66.80 (+18.5\%) \\
+\texttt{cpu} (AMX) & 7.3~ms & 65.33 (+14.6\%) & 56.63 (+0.3\%) & 68.32 (+20.8\%) & 66.57 (+18.1\%) \\
+\texttt{off} (serial) & 1.0~ms & 56.99 & 56.46 & 56.58 & 56.36 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Cross-Engine Generalization and Discussion}
+\label{sec:engines}
+
+\subsection{One C99 Core Across Four Open-Source Runtimes}
+Because \texttt{libnanobranch} is pure C99 with zero Python dependency, portable \texttt{CRC32C} (ARMv8 \texttt{\_\_crc32cw}, x86\_64 SSE4.2 \texttt{\_mm\_crc32\_u32}, and software fallback), and a 16-entry sentinel table in the \texttt{NBD1} header to verify vocabulary alignment at load time, it integrates cleanly into four major local-inference ecosystems:
+\begin{itemize}
+  \item \textbf{\texttt{llama.cpp}:} Subclasses \texttt{common\_speculative\_impl} via opt-in \texttt{-DLLAMA\_NANOBRANCH=ON} (\texttt{--spec-type nanobranch}), adding itself to \texttt{need\_n\_rs\_seq()} so hybrid recurrent models allocate rollback checkpoints automatically, and chains with \texttt{ngram-mod} (\texttt{--spec-type nanobranch,ngram-mod}) so BP-DAG handles cold starts while \texttt{ngram-mod} handles long verbatim prompt copies.
+  \item \textbf{\texttt{TensorFold}:} Opt-in Zig lazy dependency (\texttt{-Dnanobranch=true}) mirroring \texttt{suffix\_drafter}'s \texttt{feed}/\texttt{commit}/\texttt{propose} contract and mapping BP-DAG's top-2 junction edges directly onto \texttt{spec\_tree\_universal} branched trees.
+  \item \textbf{\texttt{mlx-vlm}:} Registers \texttt{draft\_kind="nanobranch"} reusing upstream \texttt{verify\_forward} and \texttt{SpeculativeCacheTransaction} with lossless point-mass rejection.
+  \item \textbf{\texttt{Exo} / \texttt{mlx-lm}:} Replaces \texttt{draft\_cache}-bearing speculation with a cacheless stepper using \texttt{trim\_prompt\_cache}; deterministic integer state allows every tensor-parallel rank to run lockstep predictions with \textbf{zero extra Thunderbolt/RDMA collectives}.
+\end{itemize}
+Combined with a unified \texttt{TokenizerAdapter} supporting both Hugging Face \texttt{tokenizer.json} and \texttt{tiktoken.model}, the same universal 288-primitive format targets six open-weight families: \textsc{Qwen3.8/Qwen4} (248K), \textsc{DeepSeek-V3/V4} (129K), \textsc{GLM-5.3} (155K), \textsc{Kimi-K2/K2.5} (160K--164K, \texttt{tiktoken}), \textsc{Inkling} (201K), and \textsc{Ling-3.3-flash} (157K).
+
+\subsection{Why Token Primitives Compress Streams, Not KV Caches}
+A natural question is whether 289-primitive compression reduces KV-cache memory losslessly. It cannot: token primitives compress \emph{discrete, position-independent symbols} ($\approx$2~bytes/token), whereas the KV cache memoizes \emph{continuous, context-dependent neural states} (28{,}464~bytes/token for \textsc{Qwen3.8-Flash-Next} in \texttt{bf16}, 14{,}000$\times$ larger). The exact lossless encoding of a 128K KV cache is simply the 128K token IDs ($\approx$250~KB), trading 14{,}000$\times$ space for 1{,}000$\times$ recomputation latency.
+
+\subsection{Limitations and Path Beyond 2.12$\times$}
+NanoBranch produces minimal gains on high-entropy creative prose (where no low-capacity predictor beats the target's entropy), though zero-sync cooldown eliminates regressions (0.0\%). Reaching 3--5$\times$ lossless single-stream throughput will require combining NanoBranch with (i) matrix-accelerator NAX verify kernels once tree/burst width hits $M \ge 16$, and (ii) multi-branch tree verification driven by BP-DAG's top-2 junction entries and a larger-corpus on-die SRAM Tier-2 predictor.
+
+\section{Conclusion and Open Prior-Art Release}
+
+NanoBranch demonstrates that significant, mathematically lossless LLM decode acceleration is achievable without sacrificing precision, consuming VRAM, or stealing unified-memory bandwidth. By decomposing macro-tokens into byte-plus-control primitives, packing 12+2 workflow-adaptive experts into a 13.18~MiB CPU-L2 shared-node graph, keeping optional neural features inside 2.43~MiB of on-die NPU/ANE SRAM, and verifying via a silicon-calibrated GPU ROB with exact point-mass rejection, NanoBranch delivers up to 2.12$\times$ greedy and +30.6\% live sampled speedups on 88.0~GiB models. All source specifications, binary formats, and integration designs are released under the Apache License 2.0 as open community software and permanent public prior art.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

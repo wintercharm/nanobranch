@@ -1,0 +1,30 @@
+{
+  "title": "NanoBranch: Zero-DRAM Token-Primitive Branch Prediction and GPU Reorder-Buffer Verification for Lossless LLM Inference",
+  "upload_type": "publication",
+  "publication_type": "preprint",
+  "publication_date": "2026-12-29",
+  "version": "0.1.0-draft",
+  "creators": [
+    {
+      "name": "Alam, Fouzan",
+      "affiliation": "Independent Researcher (wintercharm)"
+    }
+  ],
+  "license": "apache-2.0",
+  "access_right": "open",
+  "keywords": [
+    "speculative decoding",
+    "branch prediction",
+    "token primitives",
+    "LLM inference",
+    "Apple Silicon",
+    "unified memory",
+    "on-die SRAM",
+    "reorder buffer",
+    "BPE DAWG",
+    "lossless decoding",
+    "hybrid recurrent models",
+    "defensive publication"
+  ],
+  "description": "Technical disclosure and open-source architectural specification of NanoBranch, a zero-DRAM-contention, RISC-inspired Token-Primitive Branch Predictor (TPBP) paired with single-pass GPU Reorder Buffer (ROB) verification for mathematically lossless LLM decoding. Includes exact binary format definitions (NBD1/BPD1), enabling algorithms, formal proof of lossless point-mass rejection sampling, empirical Apple M5 Max silicon benchmarks on Qwen3.8-Flash-Next (88.0 GiB), and explicit generalizations across unified/discrete CPU-GPU-NPU SoCs, recurrent/hybrid state-space architectures, multi-branch tree verification, distributed lockstep drafting, and four target runtimes (llama.cpp, TensorFold, mlx-vlm, and Exo/mlx-lm). Published under Apache License 2.0 as permanent open prior art."
+}
