@@ -1,0 +1,33 @@
+# Reference integration sketch for exo-explore/exo (`src/exo/worker/engines/mlx/generator/generate.py`).
+--- a/src/exo/worker/engines/mlx/generator/generate.py
++++ b/src/exo/worker/engines/mlx/generator/generate.py
+@@ -725,7 +725,18 @@ def mlx_generate(...):
+     logger.info("Starting decode")
+     mx_barrier(group)
+ 
+-    for completion_tokens, out in enumerate(
+-        stream_generate(
++    nb_pack = getattr(task, "nanobranch_pack_path", None)
++    if nb_pack:
++        from nanobranch.adapters.mlx_lm import stream_generate as nb_stream_generate
++        gen_iter = nb_stream_generate(
++            model=model,
++            tokenizer=tokenizer,
++            prompt=last_token,
++            prompt_cache=caches,
++            pack_path=nb_pack,
++            max_tokens=max_tokens,
++        )
++    else:
++        gen_iter = stream_generate(
+             model=model,
+             tokenizer=tokenizer,
+             prompt=last_token,
+@@ -736,7 +747,6 @@ def mlx_generate(...):
+             kv_group_size=KV_GROUP_SIZE,
+             kv_bits=KV_BITS,
+-        ),
+-        start=1,
+-    ):
++        )
++    for completion_tokens, out in enumerate(gen_iter, start=1):

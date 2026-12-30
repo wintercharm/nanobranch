@@ -1,0 +1,97 @@
+# Minimal reference diff against ggml-org/llama.cpp master (common/common.h,
+# common/speculative.cpp, common/arg.cpp, common/CMakeLists.txt).
+# Apply from llama.cpp root with: git apply llama_cpp_nanobranch.patch
+--- a/common/common.h
++++ b/common/common.h
+@@ -191,6 +191,7 @@ enum common_speculative_type {
+     COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K,    // self-speculative decoding with n-gram keys only
+     COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V,  // self-speculative decoding with n-gram keys and 4 m-gram values
+     COMMON_SPECULATIVE_TYPE_NGRAM_MOD,
+     COMMON_SPECULATIVE_TYPE_NGRAM_CACHE,    // self-speculative decoding with 3-level n-gram cache
++    COMMON_SPECULATIVE_TYPE_NANOBRANCH,     // zero-DRAM RISC token-primitive branch predictor (libnanobranch)
+     COMMON_SPECULATIVE_TYPE_COUNT           // number of types, unknown type
+ };
+ 
+@@ -400,6 +401,14 @@ struct common_params_speculative_ngram_cache {
+     std::string path_static;
+ };
+ 
++struct common_params_speculative_nanobranch {
++    std::string path;
++    int32_t n_max        = 8;     // conservative default for hybrid recurrent replay
++    int32_t n_min        = 1;
++    float   min_conf     = 0.60f;
++    bool    verify_vocab = true;
++};
++
+ struct common_params_speculative {
+     std::vector<enum common_speculative_type> types = { COMMON_SPECULATIVE_TYPE_NONE };
+@@ -415,6 +424,7 @@ struct common_params_speculative {
+     common_params_speculative_ngram_map ngram_map_k4v;
+ 
+     common_params_speculative_ngram_cache ngram_cache;
++    common_params_speculative_nanobranch nanobranch;
+ 
+     bool has_dft() const {
+@@ -429,11 +439,14 @@ struct common_params_speculative {
+         bool needs_rs_seq = std::any_of(types.begin(), types.end(), [&](auto t) {
+             return t == COMMON_SPECULATIVE_TYPE_DRAFT_MTP     ||
+                    t == COMMON_SPECULATIVE_TYPE_DRAFT_EAGLE3  ||
+                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH  ||
+                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK  ||
+                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
+-                   t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
++                   t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR ||
++                   t == COMMON_SPECULATIVE_TYPE_NANOBRANCH;
+         });
+ 
+-        return needs_rs_seq ? draft.n_max : 0u;
++        uint32_t max_n = needs_rs_seq ? (uint32_t)draft.n_max : 0u;
++        if (std::find(types.begin(), types.end(), COMMON_SPECULATIVE_TYPE_NANOBRANCH) != types.end()) {
++            max_n = std::max(max_n, (uint32_t)nanobranch.n_max);
++        }
++        return max_n;
+     }
+ };
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -83,6 +83,7 @@ static const std::vector<std::pair<std::string, common_speculative_type>> spec_t
+     {"ngram-map-k4v",  COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V},
+     {"ngram-mod",      COMMON_SPECULATIVE_TYPE_NGRAM_MOD},
+     {"ngram-cache",    COMMON_SPECULATIVE_TYPE_NGRAM_CACHE},
++    {"nanobranch",     COMMON_SPECULATIVE_TYPE_NANOBRANCH},
+ };
+@@ -3012,6 +3013,7 @@ std::string common_speculative_type_to_str(enum common_speculative_type type) {
+         case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V:  return "ngram-map-k4v";
+         case COMMON_SPECULATIVE_TYPE_NGRAM_MOD:      return "ngram-mod";
+         case COMMON_SPECULATIVE_TYPE_NGRAM_CACHE:    return "ngram-cache";
++        case COMMON_SPECULATIVE_TYPE_NANOBRANCH:     return "nanobranch";
+         default:                                     return "unknown";
+     }
+ }
+@@ -3517,6 +3519,12 @@ common_speculative * common_speculative_init(...) {
+             case COMMON_SPECULATIVE_TYPE_NGRAM_MOD: {
+                 result->impls.emplace_back(
+                         std::make_unique<common_speculative_impl_ngram_mod>(config.params, n_seq));
+                 break;
+             }
++#ifdef LLAMA_NANOBRANCH
++            case COMMON_SPECULATIVE_TYPE_NANOBRANCH: {
++                result->impls.emplace_back(
++                        std::make_unique<common_speculative_impl_nanobranch>(config.params, n_seq));
++                break;
++            }
++#endif
+--- a/common/CMakeLists.txt
++++ b/common/CMakeLists.txt
+@@ -1,3 +1,11 @@
++option(LLAMA_NANOBRANCH "Enable zero-DRAM NanoBranch speculative decoding" OFF)
++if (LLAMA_NANOBRANCH)
++    add_definitions(-DLLAMA_NANOBRANCH)
++    target_sources(${TARGET} PRIVATE
++        ${NANOBRANCH_DIR}/csrc/nanobranch_core.c
++        ${NANOBRANCH_DIR}/integrations/llama.cpp/common_speculative_nanobranch.cpp)
++    target_include_directories(${TARGET} PRIVATE
++        ${NANOBRANCH_DIR}/include
++        ${NANOBRANCH_DIR}/integrations/llama.cpp)
++endif()

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nanobranch"
+version = "0.1.0"
+description = "Zero-DRAM Token-Primitive Branch Predictor (TPBP) for lossless LLM inference"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+authors = [
+  {name = "Fouzan Alam (wintercharm)"}
+]
+dependencies = [
+  "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+hf = ["tokenizers>=0.20", "huggingface_hub>=0.24", "tiktoken>=0.7"]
+mlx = ["mlx>=0.20"]
+dev = ["pytest>=8.0", "tokenizers>=0.20", "huggingface_hub>=0.24", "tiktoken>=0.7"]
+
+[tool.setuptools.packages.find]
+where = ["python"]

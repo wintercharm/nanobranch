@@ -1,0 +1,23 @@
+# Reference diff for Blaizzy/mlx-vlm speculative registry (`draft_kind="nanobranch"`).
+--- a/mlx_vlm/speculative/drafters/__init__.py
++++ b/mlx_vlm/speculative/drafters/__init__.py
+@@ -10,7 +10,7 @@ from .mtp_split import get_mtp_splitter
+ from .muse_glimmer_assistant import MuseGlimmerAssistantDraftModel
+ from .qwen3_dflash import DFlashDraftModel
+ 
+-KNOWN_DRAFTER_KINDS = {"dflash", "mtp", "eagle3"}
++KNOWN_DRAFTER_KINDS = {"dflash", "mtp", "eagle3", "nanobranch"}
+ 
+--- a/mlx_vlm/speculative/utils.py
++++ b/mlx_vlm/speculative/utils.py
+@@ -88,6 +88,9 @@ def get_speculative_rounds_batch(draft_kind: str):
+         return _mtp_rounds_batch
+     if draft_kind == "dflash":
+         return _dflash_rounds_batch
++    if draft_kind == "nanobranch":
++        from nanobranch.adapters.mlx_vlm import nanobranch_rounds
++        return nanobranch_rounds
+     raise ValueError(
+-        f"Unknown draft_kind {draft_kind!r}. Supported: ['dflash', 'eagle3', 'mtp']"
++        f"Unknown draft_kind {draft_kind!r}. Supported: ['dflash', 'eagle3', 'mtp', 'nanobranch']"
+     )

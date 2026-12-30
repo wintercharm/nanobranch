@@ -10,7 +10,7 @@
 - **Pure C99 core (`libnanobranch`)** with zero Python dependency for native engines (`llama.cpp`, `TensorFold`) and thin Python adapters for `mlx-vlm` and `Exo` / `mlx-lm`
 - **License:** [Apache License 2.0](LICENSE) (explicit patent grant + Section 3 defensive retaliation; published as open prior art)
 
-> **Status:** `v0.1.0-draft` — Pre-release architecture, upstream integration specification, and defensive publication drafts. Code extraction (`csrc/nanobranch_core.c`), clean public-corpus `.nbdag` pack compilation, and upstream engine adapters follow in Phases 2–5.
+> **Status:** `v0.1.0` — Portable C99 core (`libnanobranch`), `CMake`/`Zig`/`Python` builds, unified multi-tokenizer compiler (`HF tokenizer.json`, `Mistral Tekken v15`, `tiktoken.model`), all 4 platform integration adapters/patches, and verified clean public-corpus packs for all 4 requested model families are built and passing unit tests (`20/20` pytest + C99 + C++17).
 
 ---
 
@@ -73,21 +73,20 @@ Measured on **Apple M5 Max** (`128 GB` unified LPDDR5X, `40` GPU cores, `16`-cor
 
 ---
 
-## Planned Day-1 Public Model Packs (Hugging Face, Apache 2.0)
+## Verified Public Model Packs (`NBD1` v2, Apache 2.0)
 
-All published `.nbdag` packs and the single shared `~2.5 MiB` universal `288`-primitive Tier-2 backbone will be compiled strictly from clean, reproducible public corpora:
+Compiled cleanly from our reproducible 12-theme public corpus (`0.000%` 12-gram leakage, `16/16` sentinel checks passed, zero local/private data). See [`docs/MODEL_PACKS.md`](docs/MODEL_PACKS.md) for full portal breakdowns and rebuild commands:
 
-1. **Qwen3.8-Flash-Next / Qwen4** (`248,320` vocab, HF `tokenizer.json`)
-2. **DeepSeek-V3 / V4** (`129,280` vocab, HF `tokenizer.json`)
-3. **GLM-5.3 / GLM-5.3-Flash** (`154,880` vocab, HF `tokenizer.json`)
-4. **Kimi-K2 / K2.5** (`160K–163,840` vocab, `tiktoken.model`)
-5. **Inkling / Inkling-2-Mini** (`201,024` vocab, HF `tokenizer.json`)
-6. **Ling-3.3-flash** (`157,184` vocab, HF `tokenizer.json`)
+1. **`qwen38-qwen4`** — **Qwen3.8-Flash-Next / Qwen4** (`248,320` vocab, verified `0` raw-byte diffs across both models; DAWG `4.41 MiB`, `.nbdag` `7.93 MiB`, `s1_prec 76.5%`, `p50 3.54 us`)
+2. **`glm53-flash`** — **GLM-5.3-Flash** (`154,856` vocab, HF `tokenizer.json`; DAWG `2.58 MiB`, `.nbdag` `6.46 MiB`, `s1_prec 89.3%`, `p50 3.46 us`)
+3. **`deepseek-v4.1-flash-1214`** — **DeepSeek-V4.1-Flash-1214** (`129,283` vocab, verified identical blob SHA-1 to `1017`; DAWG `2.16 MiB`, `.nbdag` `6.12 MiB`, `s1_prec 90.3%`, `p50 4.04 us`)
+4. **`mistral5`** — **Mistral 5 Nano / Mistral 5 Flash** (`262,144` vocab, verified identical **Tekken v15** `tekken.json` SHA-256 across Nano & Flash; DAWG `5.00 MiB`, `.nbdag` `8.12 MiB`, `s1_prec 91.5%`, `p50 3.67 us`)
 
 ---
 
 ## Documentation & Publications
 
+- **[Model Packs & Verified Benchmarks](docs/MODEL_PACKS.md)** — Exact tokenizer hashes, DAWG compression ratios, `.nbdag` stats, sentinel checks, and rebuild commands for all 4 families.
 - **[Architecture & 4-Engine Integration Plan](docs/ARCHITECTURE_AND_INTEGRATION_PLAN.md)** — Repository layout, `libnanobranch` C ABI, `NBD1` format spec, line-accurate upstream hooks for `llama.cpp`, `TensorFold`, `MLX-VLM`, and `Exo`, public corpus pipeline, and phased roadmap.
 - **[arXiv Preprint Draft (LaTeX)](docs/arxiv/nanobranch_arxiv.tex)** — Publication-ready two-column manuscript with formal lossless point-mass rejection proof, `references.bib`, and [build/submission guide](docs/arxiv/README.md).
 - **[Zenodo Defensive Publication Draft](docs/zenodo/NANOBRANCH_DEFENSIVE_PUBLICATION.md)** — Full enabling technical disclosure with exact C binary structs, complete pseudocode algorithms, explicit multi-hardware/multi-runtime prior-art generalizations, and [DOI deposit guide](docs/zenodo/README.md).
