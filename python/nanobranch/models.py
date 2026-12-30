@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 
@@ -13,7 +14,8 @@ class ModelSpec:
     hf_repos: tuple[str, ...]
     tokenizer_format: str          # "hf_tokenizer_json" | "mistral_tekken" | "tiktoken_model"
     hf_files: tuple[str, ...]
-    local_tokenizer_paths: tuple[str, ...]
+    local_tokenizer_paths: tuple[str, ...] = ()
+    hf_pack_repo: str = ""
     expected_vocab_size: Optional[int] = None
     expected_special_count: Optional[int] = None
     expected_blob_sha1: Optional[str] = None
@@ -32,10 +34,7 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         hf_repos=("Qwen/Qwen3.8-Flash-Next", "Qwen/Qwen4-35B-A3B"),
         tokenizer_format="hf_tokenizer_json",
         hf_files=("tokenizer.json", "tokenizer_config.json", "config.json"),
-        local_tokenizer_paths=(
-            "/Users/Fouzan/GitHub/snowbot-server/models/Qwen3.8-Flash-Next-UD58q6d-MLX/tokenizer.json",
-            "/Users/Fouzan/GitHub/winter-mlx/models/Qwen4-35B-A3B-Q8-MLX/tokenizer-compat/tokenizer.json",
-        ),
+        hf_pack_repo="WinterCharm/nanobranch-qwen38-qwen4",
         expected_vocab_size=248320,
         expected_special_count=33,
         architecture="Hybrid GDN + QSA Sparse MoE",
@@ -51,7 +50,7 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         hf_repos=("zai-org/GLM-5.3-Flash",),
         tokenizer_format="hf_tokenizer_json",
         hf_files=("tokenizer.json", "tokenizer_config.json", "config.json"),
-        local_tokenizer_paths=(),
+        hf_pack_repo="WinterCharm/nanobranch-glm53-flash",
         expected_vocab_size=None,
         expected_sha256="19e773648cb4e65de8660ea6365e10acca112d42a854923df93db4a6f333a82d",
         architecture="Hybrid KDA + MLA/DSA MoE (320B/18B)",
@@ -64,9 +63,7 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         hf_repos=("deepseek-ai/DeepSeek-V4.1-Flash-1214",),
         tokenizer_format="hf_tokenizer_json",
         hf_files=("tokenizer.json", "tokenizer_config.json", "config.json"),
-        local_tokenizer_paths=(
-            "/Users/Fouzan/GitHub/winter-mlx/models/DeepSeek-V4.1-Flash-1017/tokenizer.json",
-        ),
+        hf_pack_repo="WinterCharm/nanobranch-deepseek-v4.1-flash-1214",
         expected_vocab_size=129283,
         expected_special_count=1283,
         expected_blob_sha1="6a15814dd25c934028034531da744c689f87ff21",
@@ -86,7 +83,7 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         ),
         tokenizer_format="mistral_tekken",
         hf_files=("tekken.json",),
-        local_tokenizer_paths=(),
+        hf_pack_repo="WinterCharm/nanobranch-mistral5",
         expected_vocab_size=262144,
         expected_special_count=1000,
         expected_sha256="27aeaa4a09f008272de4fb4636d39e11822ac0fe6b6c7431344a191d8f1bb70c",
@@ -104,3 +101,27 @@ def get_model_spec(slug: str) -> ModelSpec:
     if slug not in MODEL_SPECS:
         raise KeyError(f"Unknown model slug {slug!r}. Known: {sorted(MODEL_SPECS)}")
     return MODEL_SPECS[slug]
+
+
+def download_pack(
+    slug: str,
+    *,
+    cache_dir: Optional[Path] = None,
+    include_dawg: bool = False,
+    revision: Optional[str] = None,
+) -> Path:
+    """Download a pre-compiled NanoBranch NBD1 v2 pack from Hugging Face Hub."""
+    from huggingface_hub import hf_hub_download
+
+    spec = get_model_spec(slug)
+    if not spec.hf_pack_repo:
+        raise ValueError(f"No Hugging Face pack repo configured for {slug!r}")
+    kwargs = {"repo_id": spec.hf_pack_repo, "repo_type": "model"}
+    if cache_dir is not None:
+        kwargs["local_dir"] = str(cache_dir)
+    if revision is not None:
+        kwargs["revision"] = revision
+    nbdag_path = Path(hf_hub_download(filename=f"nanobranch-{slug}.nbdag", **kwargs))
+    if include_dawg:
+        hf_hub_download(filename=f"nanobranch-{slug}.dawg.npz", **kwargs)
+    return nbdag_path

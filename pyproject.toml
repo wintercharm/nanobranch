@@ -17,9 +17,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-hf = ["tokenizers>=0.20", "huggingface_hub>=0.24", "tiktoken>=0.7"]
+hf = ["tokenizers>=0.20", "huggingface_hub>=0.24", "tiktoken>=0.7", "pyarrow>=15.0"]
 mlx = ["mlx>=0.20"]
-dev = ["pytest>=8.0", "tokenizers>=0.20", "huggingface_hub>=0.24", "tiktoken>=0.7"]
+dev = ["pytest>=8.0", "tokenizers>=0.20", "huggingface_hub>=0.24", "tiktoken>=0.7", "pyarrow>=15.0"]
+
+[project.urls]
+Homepage = "https://github.com/wintercharm/nanobranch"
+Repository = "https://github.com/wintercharm/nanobranch"
+"Model Packs" = "https://huggingface.co/WinterCharm"
 
 [tool.setuptools.packages.find]
 where = ["python"]

@@ -2,7 +2,7 @@
 
 **Zero-DRAM Token-Primitive Branch Prediction for Lossless LLM Inference**
 
-`NanoBranch` replaces heavyweight speculative draft LLMs with a CPU-microarchitecture-inspired **Token-Primitive Branch Predictor (TPBP)**: a tiny **~13 MiB** two-plane shared-node graph resident in CPU L2 cache (plus an optional **~2.4 MiB** on-die NPU/ANE SRAM primitive feature backbone), paired with single-pass **Reorder Buffer (ROB)** verification on the target model.
+`NanoBranch` replaces heavyweight speculative draft LLMs with a CPU-microarchitecture-inspired **Token-Primitive Branch Predictor (TPBP)**: a tiny **~11–13 MiB** two-plane shared-node graph resident in CPU L2/SLC cache (plus an optional **~2.4 MiB** on-die NPU/ANE SRAM primitive feature backbone), paired with single-pass **Reorder Buffer (ROB)** verification on the target model.
 
 - **Zero extra VRAM / GPU memory bandwidth stolen** (`0.00 GB/s` LPDDR5X contention verified on Apple M5 Max)
 - **Zero precision loss** (`100.000%` SHA-256 bit-identical greedy decoding + exact point-mass rejection for sampled decoding)
@@ -10,7 +10,7 @@
 - **Pure C99 core (`libnanobranch`)** with zero Python dependency for native engines (`llama.cpp`, `TensorFold`) and thin Python adapters for `mlx-vlm` and `Exo` / `mlx-lm`
 - **License:** [Apache License 2.0](LICENSE) (explicit patent grant + Section 3 defensive retaliation; published as open prior art)
 
-> **Status:** `v0.1.0` — Portable C99 core (`libnanobranch`), `CMake`/`Zig`/`Python` builds, unified multi-tokenizer compiler (`HF tokenizer.json`, `Mistral Tekken v15`, `tiktoken.model`), all 4 platform integration adapters/patches, and verified clean public-corpus packs for all 4 requested model families are built and passing unit tests (`20/20` pytest + C99 + C++17).
+> **Status:** `v0.1.0` — Verified across **CMake 4.5.2** (static + shared + `ctest` + install), **Zig 0.17.1** (`10/10` steps, `3/3` test suites), **C++17** (`llama.cpp` adapter over all 4 packs), and **Python** (`20/20` pytest). All 4 clean public-corpus model packs (`~29.5M` real tokens each, `16/16` `NBD1` sentinels) are live on Hugging Face in the **[NanoBranch v0.1.0 Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)**.
 
 ---
 
@@ -20,7 +20,7 @@
 +------------------------------------------------------------------------+
 | DOMAIN 1: CPU L1/L2 SRAM (16 MiB · ~2-5 us · 0 GPU RAM · 0 DRAM BW)    |
 |   - Tier 0a: 2-Way Rolling Context Suffix BTB (CRC32C, k in {3..16})   |
-|   - Tier 0b: Plane 2 Shared-Node Category-Piped BP-DAG (8.77 MiB mmap) |
+|   - Tier 0b: Plane 2 Shared-Node Category-Piped BP-DAG (~12 MiB mmap)  |
 |              12 themed + 2 shared experts · OOS hybrid portals         |
 |              16-bit structural FSM · dynamic OP_INDENT/CLOSE/IDENT     |
 |   - Tier 1 : 8-Table Set-Associative TAGE (L in {1..25}, 4.00 MiB)     |
@@ -30,7 +30,7 @@
 +-----------------------------------+------------------------------------+
 | DOMAIN 2 (Optional): On-Die NPU / ANE SRAM (2.43 MiB FP16 · 0 DRAM BW) |
 |   - Universal 288-op byte+control primitive Conv2d backbone            |
-|   - 79.0 KiB CPU-L1 InstantPrimitiveHead + Plane 1 BPE DAWG (4.41 MiB) |
+|   - 79.0 KiB CPU-L1 InstantPrimitiveHead + Plane 1 BPE DAWG (2-5 MiB)  |
 |   - Live-switchable: ane (0.16 ms) | cpu AMX (0.46 ms) | gpu | off     |
 +-----------------------------------+------------------------------------+
                                     | Burst [t0, d1..dW] (momentum-gated)
@@ -42,6 +42,54 @@
 |     projection-saved zero-weight recurrent replay (GDN/KDA/Mamba)      |
 |   - Exact greedy match OR exact point-mass rejection (temp > 0)        |
 +------------------------------------------------------------------------+
+```
+
+---
+
+## Published Model Packs (`NBD1` v2, Apache 2.0)
+
+**[Browse the full Hugging Face Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)** — compiled strictly from `111.4M` chars (`~29.2–29.6M` unique real tokens/model) of public OSS + 7 ungated Apache-2.0/MIT Hugging Face datasets + Project Gutenberg + Wikipedia, with **`0/all` 12-gram overlap** and **`16/16` `NBD1` vocab sentinels** (zero private data, zero synthetic templates). See [`docs/MODEL_PACKS.md`](docs/MODEL_PACKS.md) for full details.
+
+| Hugging Face Repo | Models Covered | DAWG (Size · Ratio) | `.nbdag` (`NBD1` v2) | Train / Held-Out Tok | Held-Out `wake_prec` (`p50`) |
+|---|---|---|---|---:|---:|
+| [`WinterCharm/nanobranch-qwen38-qwen4`](https://huggingface.co/WinterCharm/nanobranch-qwen38-qwen4) | `Qwen3.8-Flash-Next`, `Qwen4-35B-A3B` | `4.41 MiB` (`4.30×`) | **`12.61 MiB`** (`116,987` portals) | `25.12M / 4.50M` | **`90.3%`** (`2.38 µs`) |
+| [`WinterCharm/nanobranch-glm53-flash`](https://huggingface.co/WinterCharm/nanobranch-glm53-flash) | `GLM-5.3-Flash` | `2.58 MiB` (`4.58×`) | **`11.34 MiB`** (`124,032` portals) | `25.13M / 4.29M` | `86.1%` (`2.54 µs`) |
+| [`WinterCharm/nanobranch-deepseek-v4.1-flash-1214`](https://huggingface.co/WinterCharm/nanobranch-deepseek-v4.1-flash-1214) | `DeepSeek-V4.1-Flash-1214` (and `1017`) | `2.16 MiB` (`4.37×`) | **`11.42 MiB`** (`131,168` portals) | `25.14M / 4.40M` | `86.6%` (`2.46 µs`) |
+| [`WinterCharm/nanobranch-mistral5`](https://huggingface.co/WinterCharm/nanobranch-mistral5) | `NemoChonk-Nano-95B` & `Flash-422B` | `5.00 MiB` (`3.65×`) | **`12.94 MiB`** (`123,141` portals) | `24.91M / 4.28M` | `86.8%` (`2.46 µs`) |
+
+---
+
+## Quick Start
+
+### Python (`download_pack()` + `libnanobranch`)
+
+```bash
+pip install -e ".[hf]"
+```
+
+```python
+from nanobranch import NanoBranchBPDAG, NanoBranchPredictor, download_pack
+
+pack_path = download_pack("qwen38-qwen4")  # from WinterCharm/nanobranch-qwen38-qwen4
+bpdag = NanoBranchBPDAG.open_mmap(pack_path)
+# Always verify 16/16 NBD1 sentinels against your target tokenizer:
+# assert bpdag.verify_vocab(my_tokenizer_lookup_bytes)
+pred = NanoBranchPredictor(bpdag=bpdag)
+```
+
+### CMake (C99 static + shared library & tests)
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNANOBRANCH_BUILD_SHARED=ON -DNANOBRANCH_BUILD_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+### Zig (`0.17.1`, static lib + C99 / Zig / TensorFold tests)
+
+```bash
+zig build --summary all
+zig build test --summary all
 ```
 
 ---
@@ -62,31 +110,20 @@ Measured on **Apple M5 Max** (`128 GB` unified LPDDR5X, `40` GPU cores, `16`-cor
 
 ---
 
-## Planned 4-Engine Integrations (1 C99 Core)
+## 4-Engine Integrations (1 C99 Core)
 
 | Runtime Engine | ABI / Build Hook | CLI / Integration Point | Hybrid Recurrent Rollback |
 |---|---|---|---|
 | **`llama.cpp`** (`ggml-org/llama.cpp`) | C++ + CMake (`-DLLAMA_NANOBRANCH=ON`) | `common_speculative_impl_nanobranch`, `--spec-type nanobranch[,ngram-mod]` | Yes (`llama_memory_recurrent` + `need_n_rs_seq()`) |
-| **`TensorFold`** (`ashhart/TensorFold`) | Zig `0.17.0` + C ABI (`-Dnanobranch=true`) | `suffix_drafter`-style `feed`/`commit`/`propose` + `spec_tree_universal` 2-branch trees | Backend-dependent (pure-attn Day-1) |
+| **`TensorFold`** (`ashhart/TensorFold`) | Zig `0.17.1` + C ABI (`-Dnanobranch=true`) | `suffix_drafter`-style `feed`/`commit`/`propose` + `spec_tree_universal` 2-branch trees (`proposeTree`) | Backend-dependent (pure-attn Day-1) |
 | **`MLX-VLM`** (`Blaizzy/mlx-vlm`) | Python (`ctypes` -> `libnanobranch`) | `draft_kind="nanobranch"` via `SpeculativeCacheTransaction` & `verify_forward` | Native in SnowBot; upstream attention Day-1 |
 | **`Exo` / `mlx-lm`** (`exo-explore/exo`) | Python (`ctypes` -> `libnanobranch`) | Drop-in `mlx_lm` stepper; deterministic lockstep across TP ranks (`0` extra collectives) | Pure-attn Day-1 |
 
 ---
 
-## Verified Public Model Packs (`NBD1` v2, Apache 2.0)
-
-Compiled cleanly from our reproducible 12-theme public corpus (`0.000%` 12-gram leakage, `16/16` sentinel checks passed, zero local/private data). See [`docs/MODEL_PACKS.md`](docs/MODEL_PACKS.md) for full portal breakdowns and rebuild commands:
-
-1. **`qwen38-qwen4`** — **Qwen3.8-Flash-Next / Qwen4** (`248,320` vocab, verified `0` raw-byte diffs across both models; DAWG `4.41 MiB`, `.nbdag` `7.93 MiB`, `s1_prec 76.5%`, `p50 3.54 us`)
-2. **`glm53-flash`** — **GLM-5.3-Flash** (`154,856` vocab, HF `tokenizer.json`; DAWG `2.58 MiB`, `.nbdag` `6.46 MiB`, `s1_prec 89.3%`, `p50 3.46 us`)
-3. **`deepseek-v4.1-flash-1214`** — **DeepSeek-V4.1-Flash-1214** (`129,283` vocab, verified identical blob SHA-1 to `1017`; DAWG `2.16 MiB`, `.nbdag` `6.12 MiB`, `s1_prec 90.3%`, `p50 4.04 us`)
-4. **`mistral5`** — **Mistral 5 Nano / Mistral 5 Flash** (`262,144` vocab, verified identical **Tekken v15** `tekken.json` SHA-256 across Nano & Flash; DAWG `5.00 MiB`, `.nbdag` `8.12 MiB`, `s1_prec 91.5%`, `p50 3.67 us`)
-
----
-
 ## Documentation & Publications
 
-- **[Model Packs & Verified Benchmarks](docs/MODEL_PACKS.md)** — Exact tokenizer hashes, DAWG compression ratios, `.nbdag` stats, sentinel checks, and rebuild commands for all 4 families.
+- **[Model Packs & Verified Benchmarks](docs/MODEL_PACKS.md)** — Exact tokenizer hashes, DAWG compression ratios, `.nbdag` stats, real-world Qwen3.8 head-to-head table, and rebuild commands for all 4 families.
 - **[Architecture & 4-Engine Integration Plan](docs/ARCHITECTURE_AND_INTEGRATION_PLAN.md)** — Repository layout, `libnanobranch` C ABI, `NBD1` format spec, line-accurate upstream hooks for `llama.cpp`, `TensorFold`, `MLX-VLM`, and `Exo`, public corpus pipeline, and phased roadmap.
 - **[arXiv Preprint Draft (LaTeX)](docs/arxiv/nanobranch_arxiv.tex)** — Publication-ready two-column manuscript with formal lossless point-mass rejection proof, `references.bib`, and [build/submission guide](docs/arxiv/README.md).
 - **[Zenodo Defensive Publication Draft](docs/zenodo/NANOBRANCH_DEFENSIVE_PUBLICATION.md)** — Full enabling technical disclosure with exact C binary structs, complete pseudocode algorithms, explicit multi-hardware/multi-runtime prior-art generalizations, and [DOI deposit guide](docs/zenodo/README.md).

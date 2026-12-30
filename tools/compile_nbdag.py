@@ -13,6 +13,7 @@ import argparse
 import hashlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
+import os
 import statistics
 import sys
 import time
@@ -60,8 +61,11 @@ def _git_blob_sha1(path: Path) -> str:
 
 
 def ensure_tokenizer(spec: ModelSpec) -> Path:
-    # Prefer local read-only tokenizer file if SHA matches (avoids re-downloading 6–20 MB)
-    for lp_s in spec.local_tokenizer_paths:
+    # Optional env override: NANOBRANCH_LOCAL_TOKENIZER_<SLUG> (upper, non-alnum -> _)
+    env_key = "NANOBRANCH_LOCAL_TOKENIZER_" + "".join(ch if ch.isalnum() else "_" for ch in spec.slug.upper())
+    env_p = os.environ.get(env_key)
+    candidates = ([env_p] if env_p else []) + list(spec.local_tokenizer_paths)
+    for lp_s in candidates:
         lp = Path(lp_s)
         if lp.is_file():
             if spec.expected_blob_sha1 is None or _git_blob_sha1(lp) == spec.expected_blob_sha1:
@@ -422,7 +426,7 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
         "train_tokens_by_domain": {EXPERT_NAMES[e]: int(sum(s.size for s in train_12[e])) for e in range(NB_THEMED_E)},
         "leakage_12gram_hits": leak_verify,
         "plane1_dawg": {
-            "path": str(dawg_path),
+            "path": dawg_path.name,
             "tree_nodes_before": dawg.tree_nodes_before,
             "dawg_nodes": dawg.num_nodes,
             "compression_ratio": round(dawg.tree_nodes_before / max(1, dawg.num_nodes), 2),
@@ -431,7 +435,7 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
             "bijection": f"{chk_ok}/{chk_tot}",
         },
         "plane2_nbdag": {
-            "path": str(out_path),
+            "path": out_path.name,
             "format": "NBD1 v2",
             "stats": st_final,
             "pruned_buckets": sorted(pruned_buckets),

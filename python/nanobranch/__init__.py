@@ -13,7 +13,7 @@ from .core import (
     NanoBranchPredictor,
 )
 from .dawg import MinimizedBPEDAWG
-from .models import MODEL_SPECS, ModelSpec, get_model_spec
+from .models import MODEL_SPECS, ModelSpec, download_pack, get_model_spec
 from .rejection import point_mass_rejection_step, truncated_probs, verify_burst_exact
 from .tokenizers import NB_UNIVERSAL_PRIMS, TokenizerAdapter
 
@@ -35,6 +35,7 @@ __all__ = [
     "NanoBranchPredictor",
     "PORTAL_TYPE_NAMES",
     "TokenizerAdapter",
+    "download_pack",
     "get_model_spec",
     "point_mass_rejection_step",
     "truncated_probs",

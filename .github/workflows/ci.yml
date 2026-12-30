@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Zig 0.17.1
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Configure, build, test, and install (CMake)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DNANOBRANCH_BUILD_SHARED=ON \
+            -DNANOBRANCH_BUILD_TESTS=ON \
+            -DCMAKE_INSTALL_PREFIX="$PWD/install"
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure -V
+          cmake --install build
+
+      - name: Compile and run llama.cpp C++17 adapter test
+        run: |
+          c++ -O2 -std=c++17 -Wall -Wextra -Werror \
+            -Iinstall/include -Iintegrations/llama.cpp \
+            integrations/llama.cpp/common_speculative_nanobranch.cpp \
+            integrations/llama.cpp/test_llama_adapter.cpp \
+            install/lib/libnanobranch.a -lm \
+            -o build/test_llama_adapter
+          ./build/test_llama_adapter
+
+      - name: Build and test (Zig 0.17.1)
+        run: |
+          zig build --summary all
+          zig build test --summary all
+
+      - name: Install Python package and run pytest
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          pytest -v tests/

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
 from pathlib import Path
 
@@ -50,8 +51,11 @@ def test_tokenizer_roundtrip_and_sentinels(slug: str) -> None:
 
 
 def test_qwen38_and_qwen4_share_identical_dictionary() -> None:
-    q38 = Path("/Users/Fouzan/GitHub/snowbot-server/models/Qwen3.8-Flash-Next-UD58q6d-MLX/tokenizer.json")
-    q4c = Path("/Users/Fouzan/GitHub/winter-mlx/models/Qwen4-35B-A3B-Q8-MLX/tokenizer-compat/tokenizer.json")
+    q38_env = os.environ.get("NANOBRANCH_TEST_QWEN38_TOK")
+    q4c_env = os.environ.get("NANOBRANCH_TEST_QWEN4_TOK")
+    if not (q38_env and q4c_env):
+        pytest.skip("Set NANOBRANCH_TEST_QWEN38_TOK and NANOBRANCH_TEST_QWEN4_TOK to run")
+    q38, q4c = Path(q38_env), Path(q4c_env)
     if not (q38.is_file() and q4c.is_file()):
         pytest.skip("Local Qwen3.8/Qwen4 tokenizers not present")
     a1 = TokenizerAdapter.from_file(q38, fmt="hf_tokenizer_json", vocab_size=248320)
@@ -61,7 +65,10 @@ def test_qwen38_and_qwen4_share_identical_dictionary() -> None:
 
 
 def test_deepseek_1017_matches_1214_blob_sha() -> None:
-    p = Path("/Users/Fouzan/GitHub/winter-mlx/models/DeepSeek-V4.1-Flash-1017/tokenizer.json")
+    ds_env = os.environ.get("NANOBRANCH_TEST_DS1017_TOK")
+    if not ds_env:
+        pytest.skip("Set NANOBRANCH_TEST_DS1017_TOK to run")
+    p = Path(ds_env)
     if not p.is_file():
         pytest.skip("Local DeepSeek tokenizer not present")
     data = p.read_bytes()

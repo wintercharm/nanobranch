@@ -30,10 +30,13 @@ def _resolve_tok(slug: str) -> Path:
 @pytest.mark.parametrize("slug", list(MODEL_SPECS.keys()))
 def test_compiled_pack_mmap_sentinels_and_predict(slug: str) -> None:
     pack_p = PACK_DIR / f"nanobranch-{slug}.nbdag"
+    tok_p = _resolve_tok(slug)
     if not pack_p.is_file():
         pytest.skip(f"Pack not built yet: {pack_p}")
+    if not tok_p.is_file():
+        pytest.skip(f"Tokenizer not cached yet: {tok_p}")
     spec = MODEL_SPECS[slug]
-    adapter = TokenizerAdapter.from_file(_resolve_tok(slug), fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size)
+    adapter = TokenizerAdapter.from_file(tok_p, fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size)
     bd = NanoBranchBPDAG.open_mmap(pack_p)
     try:
         assert bd.vocab_size == adapter.vocab_size
