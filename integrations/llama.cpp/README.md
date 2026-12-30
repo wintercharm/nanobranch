@@ -13,9 +13,9 @@ cmake -B build \
 cmake --build build --config Release -j
 ```
 
-*(Hybrid GDN/KDA models — Qwen3.8, Qwen4, GLM-5.3 — automatically allocate `llama_memory_recurrent` rollback checkpoints via `need_n_rs_seq()`.)*
+*(Hybrid GDN/KDA models — Qwen3.8, Qwen4, GLM-5.3, Kimi K3.1, Ling 3.3 — automatically allocate `llama_memory_recurrent` rollback checkpoints via `need_n_rs_seq()`.)*
 
-## Usage Across All 4 Model Families
+## Usage Across All 6 Model Families
 
 ```bash
 # Qwen3.8-Flash-Next / Qwen4 (chained with ngram-mod for long prompt copies)
@@ -39,6 +39,18 @@ cmake --build build --config Release -j
 ./build/bin/llama-server -m NemoChonk-Nano-95B-A7B.gguf \
   --spec-type nanobranch,ngram-mod \
   --spec-nanobranch-path ~/.cache/nanobranch/packs/nanobranch-mistral5.nbdag
+
+# Kimi K3.1 Pro / Kimi K3 (identical tiktoken.model; zero native MTP)
+./build/bin/llama-server -m Kimi-K3.1-Pro.gguf \
+  --spec-type nanobranch,ngram-mod \
+  --spec-nanobranch-path ~/.cache/nanobranch/packs/nanobranch-kimi-k3.1.nbdag \
+  --spec-nanobranch-max-w 6
+
+# Ling 3.3 Flash (hybrid 63 KDA + 9 CSA; zero native MTP)
+./build/bin/llama-server -m Ling-3.3-flash.gguf \
+  --spec-type nanobranch,ngram-mod \
+  --spec-nanobranch-path ~/.cache/nanobranch/packs/nanobranch-ling-3.3-flash.nbdag \
+  --spec-nanobranch-max-w 6
 ```
 
 ## Head-to-Head ABBA Protocol (vs. `ngram-mod`)

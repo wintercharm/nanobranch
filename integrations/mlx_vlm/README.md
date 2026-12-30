@@ -14,5 +14,5 @@ drafter, draft_kind = load_nanobranch_drafter(
 )
 ```
 
-Supported packs: `qwen38-qwen4`, `glm53-flash`, `deepseek-v4.1-flash-1214`, `mistral5`.
+Supported packs: `qwen38-qwen4`, `glm53-flash`, `deepseek-v4.1-flash-1214`, `mistral5` (Nano & Flash), `kimi-k3.1` (Pro & K3), `ling-3.3-flash`.
 *(For hybrid GDN/KDA models in SnowBot's fork, SnowBot continues using its fused `robwide` + `_GDN_SEQ` single-pass ROB verifier backed by the same `libnanobranch` + `NBD1` format.)*

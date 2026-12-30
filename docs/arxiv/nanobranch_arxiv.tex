@@ -35,7 +35,7 @@ GPU Reorder-Buffer Verification for Lossless LLM Inference}}
   \texttt{License: Apache-2.0 (Open Prior Art)}
 }
 
-\date{December 29, 2026 \quad (\texttt{v0.1.0-draft})}
+\date{December 30, 2026 \quad (\texttt{v0.1.0})}
 
 \begin{document}
 
@@ -303,7 +303,7 @@ Because \texttt{libnanobranch} is pure C99 with zero Python dependency, portable
   \item \textbf{\texttt{mlx-vlm}:} Registers \texttt{draft\_kind="nanobranch"} reusing upstream \texttt{verify\_forward} and \texttt{SpeculativeCacheTransaction} with lossless point-mass rejection.
   \item \textbf{\texttt{Exo} / \texttt{mlx-lm}:} Replaces \texttt{draft\_cache}-bearing speculation with a cacheless stepper using \texttt{trim\_prompt\_cache}; deterministic integer state allows every tensor-parallel rank to run lockstep predictions with \textbf{zero extra Thunderbolt/RDMA collectives}.
 \end{itemize}
-Combined with a unified \texttt{TokenizerAdapter} supporting both Hugging Face \texttt{tokenizer.json} and \texttt{tiktoken.model}, the same universal 288-primitive format targets six open-weight families: \textsc{Qwen3.8/Qwen4} (248K), \textsc{DeepSeek-V3/V4} (129K), \textsc{GLM-5.3} (155K), \textsc{Kimi-K2/K2.5} (160K--164K, \texttt{tiktoken}), \textsc{Inkling} (201K), and \textsc{Ling-3.3-flash} (157K).
+Combined with a unified \texttt{TokenizerAdapter} supporting Hugging Face \texttt{tokenizer.json}, Mistral Tekken v15 (\texttt{tekken.json}), and \texttt{tiktoken.model}, we compile and publish six clean public-corpus \texttt{NBD1} v2 packs (111.4M real characters from CPython, 27 permissive OSS repositories, 7 ungated Apache-2.0/MIT Hugging Face datasets, Project Gutenberg, and Wikipedia; 29.2--30.4M unique tokens/model, 0/all 12-gram leakage, 16/16 sentinels): \textsc{Qwen3.8/Qwen4} (248K, 12.61~MiB, 90.3\% wake precision, 2.38~$\mu$s p50), \textsc{GLM-5.3-Flash} (155K, 11.34~MiB, 86.1\%, 2.54~$\mu$s), \textsc{DeepSeek-V4.1-Flash-1214} (129K, 11.42~MiB, 86.6\%, 2.46~$\mu$s), \textsc{Mistral 5 Nano \& Flash} (262K Tekken v15, 12.94~MiB, 86.8\%, 2.46~$\mu$s), \textsc{Kimi K3.1 Pro \& K3} (164K \texttt{tiktoken.model}, 11.34~MiB, 87.2\%, 2.50~$\mu$s; 4.74$\times$ DAWG), and \textsc{Ling 3.3 Flash} (157K, 11.36~MiB, \textbf{91.4\%}, 2.38~$\mu$s). (Note: the 8.77~MiB Qwen3.8 graph evaluated in Sections~3--5 is the compact internal-trace prototype; scaling strictly to 25.1M public tokens expands Plane~2 to 11.3--12.9~MiB while keeping lookup at 2.38--2.54~$\mu$s p50.) In a strictly double-blind CPU ROB simulation over 99.2K fresh unseen code/docs/LaTeX/JSON tokens, the clean \textsc{Qwen3.8} public v3 pack (\texttt{PUBLIC\_v3}, 1.2411$\times$) outperforms our private-trace baseline (\texttt{INTERNAL\_v1}, 1.2294$\times$) with zero private data.
 
 \subsection{Why Token Primitives Compress Streams, Not KV Caches}
 A natural question is whether 289-primitive compression reduces KV-cache memory losslessly. It cannot: token primitives compress \emph{discrete, position-independent symbols} ($\approx$2~bytes/token), whereas the KV cache memoizes \emph{continuous, context-dependent neural states} (28{,}464~bytes/token for \textsc{Qwen3.8-Flash-Next} in \texttt{bf16}, 14{,}000$\times$ larger). The exact lossless encoding of a 128K KV cache is simply the 128K token IDs ($\approx$250~KB), trading 14{,}000$\times$ space for 1{,}000$\times$ recomputation latency.

@@ -10,7 +10,7 @@
 - **Pure C99 core (`libnanobranch`)** with zero Python dependency for native engines (`llama.cpp`, `TensorFold`) and thin Python adapters for `mlx-vlm` and `Exo` / `mlx-lm`
 - **License:** [Apache License 2.0](LICENSE) (explicit patent grant + Section 3 defensive retaliation; published as open prior art)
 
-> **Status:** `v0.1.0` — Verified across **CMake 4.5.2** (static + shared + `ctest` + install), **Zig 0.17.1** (`10/10` steps, `3/3` test suites), **C++17** (`llama.cpp` adapter over all 4 packs), and **Python** (`20/20` pytest). All 4 clean public-corpus model packs (`~29.5M` real tokens each, `16/16` `NBD1` sentinels) are live on Hugging Face in the **[NanoBranch v0.1.0 Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)**.
+> **Status:** `v0.1.0` — Verified across **CMake 4.5.2** (static + shared + `ctest` + install), **Zig 0.17.1** (`10/10` steps, `3/3` test suites), **C++17** (`llama.cpp` adapter over all 6 packs), and **Python** (`pytest` over all 6 model families). All **6** clean public-corpus model packs (`~29.2–30.4M` real tokens each, `16/16` `NBD1` sentinels) — including **Mistral 5 Nano & Flash** (shared Tekken v15), **Kimi K3.1 Pro & Kimi K3** (shared `tiktoken.model`), and **Ling 3.3 Flash** — are live on Hugging Face in the **[NanoBranch v0.1.0 Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)**.
 
 ---
 
@@ -48,14 +48,16 @@
 
 ## Published Model Packs (`NBD1` v2, Apache 2.0)
 
-**[Browse the full Hugging Face Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)** — compiled strictly from `111.4M` chars (`~29.2–29.6M` unique real tokens/model) of public OSS + 7 ungated Apache-2.0/MIT Hugging Face datasets + Project Gutenberg + Wikipedia, with **`0/all` 12-gram overlap** and **`16/16` `NBD1` vocab sentinels** (zero private data, zero synthetic templates). See [`docs/MODEL_PACKS.md`](docs/MODEL_PACKS.md) for full details.
+**[Browse the full Hugging Face Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)** — **6** packs compiled strictly from `111.4M` chars (`~29.2–30.4M` unique real tokens/model) of public OSS + 7 ungated Apache-2.0/MIT Hugging Face datasets + Project Gutenberg + Wikipedia, with **`0/all` 12-gram overlap** and **`16/16` `NBD1` vocab sentinels** (zero private data, zero synthetic templates). See [`docs/MODEL_PACKS.md`](docs/MODEL_PACKS.md) for full details.
 
 | Hugging Face Repo | Models Covered | DAWG (Size · Ratio) | `.nbdag` (`NBD1` v2) | Train / Held-Out Tok | Held-Out `wake_prec` (`p50`) |
 |---|---|---|---|---:|---:|
-| [`WinterCharm/nanobranch-qwen38-qwen4`](https://huggingface.co/WinterCharm/nanobranch-qwen38-qwen4) | `Qwen3.8-Flash-Next`, `Qwen4-35B-A3B` | `4.41 MiB` (`4.30×`) | **`12.61 MiB`** (`116,987` portals) | `25.12M / 4.50M` | **`90.3%`** (`2.38 µs`) |
+| [`WinterCharm/nanobranch-qwen38-qwen4`](https://huggingface.co/WinterCharm/nanobranch-qwen38-qwen4) | `Qwen3.8-Flash-Next`, `Qwen4-35B-A3B` | `4.41 MiB` (`4.30×`) | **`12.61 MiB`** (`116,987` portals) | `25.12M / 4.50M` | `90.3%` (`2.38 µs`) |
 | [`WinterCharm/nanobranch-glm53-flash`](https://huggingface.co/WinterCharm/nanobranch-glm53-flash) | `GLM-5.3-Flash` | `2.58 MiB` (`4.58×`) | **`11.34 MiB`** (`124,032` portals) | `25.13M / 4.29M` | `86.1%` (`2.54 µs`) |
 | [`WinterCharm/nanobranch-deepseek-v4.1-flash-1214`](https://huggingface.co/WinterCharm/nanobranch-deepseek-v4.1-flash-1214) | `DeepSeek-V4.1-Flash-1214` (and `1017`) | `2.16 MiB` (`4.37×`) | **`11.42 MiB`** (`131,168` portals) | `25.14M / 4.40M` | `86.6%` (`2.46 µs`) |
-| [`WinterCharm/nanobranch-mistral5`](https://huggingface.co/WinterCharm/nanobranch-mistral5) | `NemoChonk-Nano-95B` & `Flash-422B` | `5.00 MiB` (`3.65×`) | **`12.94 MiB`** (`123,141` portals) | `24.91M / 4.28M` | `86.8%` (`2.46 µs`) |
+| [`WinterCharm/nanobranch-mistral5`](https://huggingface.co/WinterCharm/nanobranch-mistral5) | **Mistral 5 Nano** (`NemoChonk-Nano-95B`) & **Mistral 5 Flash** (`NemoChonk-Flash-422B`) | `5.00 MiB` (`3.65×`) | **`12.94 MiB`** (`123,141` portals) | `24.91M / 4.28M` | `86.8%` (`2.46 µs`) |
+| [`WinterCharm/nanobranch-kimi-k3.1`](https://huggingface.co/WinterCharm/nanobranch-kimi-k3.1) | **Kimi K3.1 Pro** (`Kimi-K3.1-Pro`) & **Kimi K3** (`tiktoken.model`) | `2.80 MiB` (`4.74×`) | **`11.34 MiB`** (`126,632` portals) | `25.20M / 4.32M` | `87.2%` (`2.50 µs`) |
+| [`WinterCharm/nanobranch-ling-3.3-flash`](https://huggingface.co/WinterCharm/nanobranch-ling-3.3-flash) | **Ling 3.3 Flash** (`inclusionAI/Ling-3.3-flash`) | `2.62 MiB` (`4.66×`) | **`11.36 MiB`** (`128,152` portals) | `25.80M / 4.61M` | **`91.4%`** (`2.38 µs`) |
 
 ---
 
@@ -123,7 +125,7 @@ Measured on **Apple M5 Max** (`128 GB` unified LPDDR5X, `40` GPU cores, `16`-cor
 
 ## Documentation & Publications
 
-- **[Model Packs & Verified Benchmarks](docs/MODEL_PACKS.md)** — Exact tokenizer hashes, DAWG compression ratios, `.nbdag` stats, real-world Qwen3.8 head-to-head table, and rebuild commands for all 4 families.
+- **[Model Packs & Verified Benchmarks](docs/MODEL_PACKS.md)** — Exact tokenizer hashes, DAWG compression ratios, `.nbdag` stats, real-world Qwen3.8 head-to-head table, and rebuild commands for all 6 families.
 - **[Architecture & 4-Engine Integration Plan](docs/ARCHITECTURE_AND_INTEGRATION_PLAN.md)** — Repository layout, `libnanobranch` C ABI, `NBD1` format spec, line-accurate upstream hooks for `llama.cpp`, `TensorFold`, `MLX-VLM`, and `Exo`, public corpus pipeline, and phased roadmap.
 - **[arXiv Preprint Draft (LaTeX)](docs/arxiv/nanobranch_arxiv.tex)** — Publication-ready two-column manuscript with formal lossless point-mass rejection proof, `references.bib`, and [build/submission guide](docs/arxiv/README.md).
 - **[Zenodo Defensive Publication Draft](docs/zenodo/NANOBRANCH_DEFENSIVE_PUBLICATION.md)** — Full enabling technical disclosure with exact C binary structs, complete pseudocode algorithms, explicit multi-hardware/multi-runtime prior-art generalizations, and [DOI deposit guide](docs/zenodo/README.md).

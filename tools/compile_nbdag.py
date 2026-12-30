@@ -5,6 +5,8 @@ for all requested model families:
   - glm53-flash              (GLM-5.3-Flash)
   - deepseek-v4.1-flash-1214 (DeepSeek-V4.1-Flash-1214)
   - mistral5                 (Mistral 5 Nano / Mistral 5 Flash — shared Tekken v15)
+  - kimi-k3.1                (Kimi K3.1 Pro / Kimi K3 — shared tiktoken.model)
+  - ling-3.3-flash           (Ling 3.3 Flash)
 """
 
 from __future__ import annotations
@@ -149,7 +151,10 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
 
     tok_path = ensure_tokenizer(spec)
     adapter = TokenizerAdapter.from_file(
-        tok_path, fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size
+        tok_path,
+        fmt=spec.tokenizer_format,
+        vocab_size=spec.expected_vocab_size,
+        pat_str=spec.pat_str,
     )
     print(
         f"  [tokenizer] fmt={adapter.fmt} byte_mode={adapter.byte_mode} "
@@ -180,8 +185,8 @@ def build_pack_for_model(spec: ModelSpec, raw_docs: dict[int, list[str]]) -> dic
     )
 
     # 2. Tokenize public 12-theme corpus (translating think placeholders to model-native markers)
-    think_o_str = adapter.special_id_to_str.get(adapter.think_open_id, "<think>") if adapter.think_open_id >= 0 else "<think>"
-    think_c_str = adapter.special_id_to_str.get(adapter.think_close_id, "</think>") if adapter.think_close_id >= 0 else "</think>"
+    think_o_str = spec.think_open_str or (adapter.special_id_to_str.get(adapter.think_open_id, "<think>") if adapter.think_open_id >= 0 else "<think>")
+    think_c_str = spec.think_close_str or (adapter.special_id_to_str.get(adapter.think_close_id, "</think>") if adapter.think_close_id >= 0 else "</think>")
 
     tok_12: dict[int, list[np.ndarray]] = {e: [] for e in range(NB_THEMED_E)}
     for eid in range(NB_THEMED_E):
@@ -478,21 +483,30 @@ def main() -> None:
     if sum(len(v) for v in raw_docs.values()) == 0:
         raise RuntimeError(f"Public corpus empty at {CORPUS_DIR}. Run tools/fetch_public_corpus.py first.")
 
+    summary_path = PACK_OUT / "build_summary.json"
     summary: dict[str, Any] = {}
+    if summary_path.is_file():
+        try:
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        except Exception:
+            summary = {}
     if args.workers > 1 and len(args.models) > 1:
         with ProcessPoolExecutor(max_workers=min(args.workers, len(args.models))) as pool:
             futs = {pool.submit(_build_worker, slug): slug for slug in args.models}
             for fut in as_completed(futs):
                 slug, man = fut.result()
                 summary[slug] = man
-        summary = {s: summary[s] for s in args.models if s in summary}
     else:
         for slug in args.models:
             spec = MODEL_SPECS[slug]
             summary[slug] = build_pack_for_model(spec, raw_docs)
 
-    (PACK_OUT / "build_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print("\nALL REQUESTED NANOBRANCH PACKS BUILT & VERIFIED:", list(summary.keys()), flush=True)
+    ordered = {s: summary[s] for s in MODEL_SPECS if s in summary}
+    for s, man in summary.items():
+        if s not in ordered:
+            ordered[s] = man
+    summary_path.write_text(json.dumps(ordered, indent=2), encoding="utf-8")
+    print("\nALL REQUESTED NANOBRANCH PACKS BUILT & VERIFIED:", list(args.models), flush=True)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Stage and publish the 4 NanoBranch v0.1.0 NBD1 v2 model packs to Hugging Face Hub.
+"""Stage and publish the 6 NanoBranch v0.1.0 NBD1 v2 model packs to Hugging Face Hub.
 
 Creates one model repository per family under `--namespace` (default: WinterCharm) with
 `base_model` YAML frontmatter, SHA256SUMS.txt, Apache-2.0 LICENSE/NOTICE, sanitized
-`.manifest.json` (zero local paths), and optionally groups all 4 into an HF Collection.
+`.manifest.json` (zero local paths), and optionally groups all 6 into an HF Collection.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ DEFAULT_PACK_DIR = Path.home() / ".cache" / "nanobranch" / "packs"
 GITHUB_URL = "https://github.com/wintercharm/nanobranch"
 COLLECTION_TITLE = "NanoBranch v0.1.0 — Zero-DRAM Speculative Packs"
 COLLECTION_DESC = (
-    "Apache-2.0 zero-DRAM TPBP (NBD1 v2 + BPE DAWG) packs trained on ~29.5M real public tokens; 16/16 sentinels, 0% overlap."
+    "Apache-2.0 zero-DRAM TPBP (NBD1 v2 + BPE DAWG) packs for 6 frontier families (~29.5M real public tok); 16/16 sentinels, 0% leak."
 )
 
 

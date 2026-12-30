@@ -22,14 +22,19 @@ NB_NUM_SENTINELS = 16
 
 CANONICAL_CONTROL_SLOTS: dict[str, int] = {
     "<unk>": 256,
+    "[UNK]": 256,
     "<s>": 257,
+    "[BOS]": 257,
     "<｜begin▁of▁sentence｜>": 257,
     "<|begin_of_text|>": 257,
+    "<|startoftext|>": 257,
     "</s>": 258,
+    "[EOS]": 258,
     "<｜end▁of▁sentence｜>": 258,
     "<|endoftext|>": 258,
     "<|end_of_text|>": 258,
     "<pad>": 259,
+    "[PAD]": 259,
     "<｜▁pad▁｜>": 259,
     "<|pad|>": 259,
     "<think>": 260,
@@ -40,6 +45,8 @@ CANONICAL_CONTROL_SLOTS: dict[str, int] = {
     "<|/thought|>": 261,
     "<|im_start|>": 262,
     "<|im_end|>": 263,
+    "<|end_of_msg|>": 263,
+    "<|role_end|>": 263,
     "<|system|>": 264,
     "[SYSTEM_PROMPT]": 264,
     "<|user|>": 265,
@@ -50,18 +57,24 @@ CANONICAL_CONTROL_SLOTS: dict[str, int] = {
     "[TOOL_RESULTS]": 267,
     "<tool_call>": 268,
     "[TOOL_CALLS]": 268,
+    "<|open|>": 268,
     "</tool_call>": 269,
+    "<|close|>": 269,
     "<tool_response>": 270,
     "</tool_response>": 271,
     "[AVAILABLE_TOOLS]": 272,
     "[/AVAILABLE_TOOLS]": 273,
     "<|begin_of_image|>": 274,
     "<|image_pad|>": 274,
+    "<|vision_start|>": 274,
     "[IMG]": 274,
     "<|end_of_image|>": 275,
+    "<|vision_end|>": 275,
     "<|begin_of_video|>": 276,
     "<|video_pad|>": 276,
+    "<|video_start|>": 276,
     "<|end_of_video|>": 277,
+    "<|video_end|>": 277,
     "<|begin_of_audio|>": 278,
     "[AUDIO]": 278,
     "<|end_of_audio|>": 279,
@@ -245,6 +258,7 @@ class TokenizerAdapter:
         fmt: Optional[str] = None,
         tokenizer_config_path: Optional[str | Path] = None,
         vocab_size: Optional[int] = None,
+        pat_str: Optional[str] = None,
     ) -> "TokenizerAdapter":
         p = Path(path)
         if not p.is_file():
@@ -263,7 +277,13 @@ class TokenizerAdapter:
         if fmt == "mistral_tekken":
             return cls._from_mistral_tekken(p, sha256, vocab_size=vocab_size)
         if fmt == "tiktoken_model":
-            return cls._from_tiktoken_model(p, sha256, tokenizer_config_path=tokenizer_config_path, vocab_size=vocab_size)
+            return cls._from_tiktoken_model(
+                p,
+                sha256,
+                tokenizer_config_path=tokenizer_config_path,
+                vocab_size=vocab_size,
+                pat_str=pat_str,
+            )
         raise ValueError(f"Unsupported tokenizer format: {fmt!r}")
 
     @classmethod
@@ -425,8 +445,11 @@ class TokenizerAdapter:
         *,
         tokenizer_config_path: Optional[str | Path] = None,
         vocab_size: Optional[int] = None,
+        pat_str: Optional[str] = None,
     ) -> "TokenizerAdapter":
         import tiktoken
+
+        from .models import KIMI_K3_PAT_STR
 
         mergeable_ranks: dict[bytes, int] = {}
         base_id_to_bytes: dict[int, bytes] = {}
@@ -451,11 +474,12 @@ class TokenizerAdapter:
         cfg_p = Path(tokenizer_config_path) if tokenizer_config_path else (p.parent / "tokenizer_config.json")
         special_id_to_str: dict[int, str] = {}
         special_tokens: dict[str, int] = {}
-        pat_str = r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]++[\r\n]*|\s*[\r\n]|\s+(?!\S)|\s+"""
+        resolved_pat = pat_str
+        cfg: dict = {}
         if cfg_p.is_file():
             cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
-            if cfg.get("pretokenize_regex"):
-                pat_str = str(cfg["pretokenize_regex"])
+            if resolved_pat is None and cfg.get("pretokenize_regex"):
+                resolved_pat = str(cfg["pretokenize_regex"])
             for k, v in cfg.get("added_tokens_decoder", {}).items():
                 sid = int(k)
                 content = str(v["content"]) if isinstance(v, dict) else str(v)
@@ -466,9 +490,25 @@ class TokenizerAdapter:
                 if sid > max_id:
                     max_id = sid
 
+        if resolved_pat is None:
+            if cfg.get("tokenizer_class") == "TikTokenTokenizer":
+                resolved_pat = KIMI_K3_PAT_STR
+            else:
+                resolved_pat = r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]++[\r\n]*|\s*[\r\n]|\s+(?!\S)|\s+"""
+
+        if vocab_size is not None and vocab_size > len(mergeable_ranks):
+            for i in range(len(mergeable_ranks), vocab_size):
+                if i not in special_id_to_str:
+                    content = f"<|reserved_token_{i}|>"
+                    special_id_to_str[i] = content
+                    special_tokens[content] = i
+                    id_to_str[i] = content
+                    str_to_id[content] = i
+            max_id = max(max_id, vocab_size - 1)
+
         enc = tiktoken.Encoding(
             name=p.stem,
-            pat_str=pat_str,
+            pat_str=resolved_pat,
             mergeable_ranks=mergeable_ranks,
             special_tokens=special_tokens,
         )

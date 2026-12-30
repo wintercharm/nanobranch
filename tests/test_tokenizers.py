@@ -1,4 +1,4 @@
-"""Tests for TokenizerAdapter across all 4 requested model families."""
+"""Tests for TokenizerAdapter across all 6 supported model families."""
 
 from __future__ import annotations
 
@@ -33,7 +33,9 @@ def test_tokenizer_roundtrip_and_sentinels(slug: str) -> None:
     p = _resolve_tok(slug)
     if not p.is_file():
         pytest.skip(f"Tokenizer not downloaded yet: {p}")
-    ad = TokenizerAdapter.from_file(p, fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size)
+    ad = TokenizerAdapter.from_file(
+        p, fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size, pat_str=spec.pat_str
+    )
     assert ad.vocab_size > 100_000
     assert len(ad.base_id_to_bytes) > 100_000
 

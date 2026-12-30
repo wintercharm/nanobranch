@@ -7,6 +7,18 @@ from pathlib import Path
 from typing import Optional
 
 
+KIMI_K3_PAT_STR = "|".join([
+    r"""[\p{Han}]+""",
+    r"""[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]*[\p{Ll}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?""",
+    r"""[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]+[\p{Ll}\p{Lm}\p{Lo}\p{M}&&[^\p{Han}]]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?""",
+    r"""\p{N}{1,3}""",
+    r""" ?[^\s\p{L}\p{N}]+[\r\n]*""",
+    r"""\s*[\r\n]+""",
+    r"""\s+(?!\S)""",
+    r"""\s+""",
+])
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     slug: str
@@ -24,6 +36,9 @@ class ModelSpec:
     native_mtp: bool = False
     think_open_candidates: tuple[str, ...] = ("<think>", "[THINK]", "<|thought|>")
     think_close_candidates: tuple[str, ...] = ("</think>", "[/THINK]", "<|/thought|>")
+    pat_str: Optional[str] = None
+    think_open_str: Optional[str] = None
+    think_close_str: Optional[str] = None
     notes: str = ""
 
 
@@ -92,6 +107,46 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         notes=(
             "Verified byte-for-byte identical Tekken v15 tekken.json LFS SHA-256 "
             "(27aeaa4a09f008272de4fb4636d39e11822ac0fe6b6c7431344a191d8f1bb70c, 33.5 MiB) across Nano and Flash."
+        ),
+    ),
+    "kimi-k3.1": ModelSpec(
+        slug="kimi-k3.1",
+        display_name="Kimi K3.1 Pro / Kimi K3",
+        hf_repos=("moonshotai/Kimi-K3.1-Pro", "moonshotai/Kimi-K3"),
+        tokenizer_format="tiktoken_model",
+        hf_files=("tiktoken.model", "tokenizer_config.json", "config.json"),
+        hf_pack_repo="WinterCharm/nanobranch-kimi-k3.1",
+        expected_vocab_size=163840,
+        expected_special_count=256,
+        expected_sha256="b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103",
+        architecture="Hybrid KDA + AttnRes MoE (93L, 896E top-16, 1M ctx)",
+        native_mtp=False,
+        pat_str=KIMI_K3_PAT_STR,
+        think_open_str="<|open|>think<|sep|>",
+        think_close_str="<|close|>think<|sep|>",
+        notes=(
+            "Verified byte-for-byte identical tiktoken.model LFS SHA-256 "
+            "(b6c497a7469b33ced9c38afb1ad6e47f03f5e5dc05f15930799210ec050c5103, 2.80 MiB) and identical "
+            "16 named special tokens across Kimi-K3.1-Pro and Kimi-K3; uses XTML multi-token thinking "
+            "tags (<|open|>think<|sep|> ... <|close|>think<|sep|>). Zero native MTP layers."
+        ),
+    ),
+    "ling-3.3-flash": ModelSpec(
+        slug="ling-3.3-flash",
+        display_name="Ling 3.3 Flash",
+        hf_repos=("inclusionAI/Ling-3.3-flash",),
+        tokenizer_format="hf_tokenizer_json",
+        hf_files=("tokenizer.json", "tokenizer_config.json", "config.json"),
+        hf_pack_repo="WinterCharm/nanobranch-ling-3.3-flash",
+        expected_vocab_size=157184,
+        expected_special_count=288,
+        expected_sha256="e4089d45b9ad65634649f4d15733bd7c50cff78b8e2b42dbc150f2d60bebe050",
+        expected_blob_sha1="22f1a611e80b48a604e489775be6dbedd7cfde60",
+        architecture="Hybrid 63 KDA + 9 CSA MoE (564B/24B, 512E top-8, 1M ctx)",
+        native_mtp=False,
+        notes=(
+            "Ungated MIT HF tokenizer.json (7.67 MiB, GPT-2 ByteLevel, 156,891 base + 288 added specials, "
+            "native <think>=156903 / </think>=156904); zero native MTP layers (companion dspark is a separate draft model)."
         ),
     ),
 }

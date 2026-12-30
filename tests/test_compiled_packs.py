@@ -1,4 +1,4 @@
-"""End-to-end validation of all 4 compiled real-model .nbdag packs."""
+"""End-to-end validation of all 6 compiled real-model .nbdag packs."""
 
 from __future__ import annotations
 
@@ -36,7 +36,9 @@ def test_compiled_pack_mmap_sentinels_and_predict(slug: str) -> None:
     if not tok_p.is_file():
         pytest.skip(f"Tokenizer not cached yet: {tok_p}")
     spec = MODEL_SPECS[slug]
-    adapter = TokenizerAdapter.from_file(tok_p, fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size)
+    adapter = TokenizerAdapter.from_file(
+        tok_p, fmt=spec.tokenizer_format, vocab_size=spec.expected_vocab_size, pat_str=spec.pat_str
+    )
     bd = NanoBranchBPDAG.open_mmap(pack_p)
     try:
         assert bd.vocab_size == adapter.vocab_size

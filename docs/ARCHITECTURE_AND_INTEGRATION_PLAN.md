@@ -1,6 +1,6 @@
 # NanoBranch Architecture & 4-Engine Integration Plan
 
-**Version:** `0.1.0-draft` · **Date:** `2026-12-29` · **License:** Apache License 2.0  
+**Version:** `0.1.0` · **Date:** `2026-12-30` · **License:** Apache License 2.0  
 **Repository:** `nanobranch` (standalone, cleanly separated from `snowbot-server`)
 
 This document is the implementation blueprint for extracting **NanoBranch** (our Zero-DRAM RISC Token-Primitive Branch Predictor, formerly prototyped as `TPBP` inside `snowbot-server`) into a clean, cross-platform **Apache 2.0** library (`libnanobranch`) with Day-1 integrations across **`llama.cpp`**, **`TensorFold`**, **`Blaizzy/mlx-vlm`**, and **`Exo` / `mlx-lm`**, plus clean public-corpus packs for six frontier open-weight model families.
@@ -18,7 +18,7 @@ nanobranch/
 ├── .gitignore
 ├── README.md
 ├── CMakeLists.txt                  # Builds static/shared libnanobranch + C unit tests
-├── build.zig                       # Zig 0.17.0 package exporting libnanobranch + zig/nanobranch.zig
+├── build.zig                       # Zig 0.17.1 package exporting libnanobranch + zig/nanobranch.zig
 ├── build.zig.zon
 ├── pyproject.toml                  # Python package `nanobranch` (pure ctypes + optional ANE/MLX/torch extras)
 ├── include/
@@ -173,7 +173,7 @@ Every hook below was verified directly against current upstream `main`/`master` 
 
 ---
 
-### 3.2 `ashhart/TensorFold` (`main` v1.5.1, Zig `0.17.0`) — Native Zig + Tree Target
+### 3.2 `ashhart/TensorFold` (`main` v1.5.1, Zig `0.17.1`) — Native Zig + Tree Target
 
 **Verified Upstream Hooks:**
 - `build.zig.zon` & `zig/build/myelin_opt.zig`: TensorFold uses `.lazy = true` optional dependencies gated by `-D<pkg>=true` and `-D<pkg>-path=<dir>` (mirroring `ashhart/tf-myelin` with `-Dmyelin=true`).
@@ -231,7 +231,7 @@ Every hook below was verified directly against current upstream `main`/`master` 
 
 ### 4.1 Strictly Public Corpus Specification (Zero Local/Private Data)
 
-`tools/compile_nbdag.py` mines `15–25M` tokens from reproducible, permissively licensed public datasets spanning all 12 themed experts (with explicit 12-gram deduplication against held-out validation splits so `0.000%` leakage is enforced automatically):
+`tools/compile_nbdag.py` mines `111.4M` chars (`~29.2–30.4M` unique tokens/model) from reproducible, permissively licensed public datasets (`tools/fetch_public_corpus.py`, v3: CPython stdlib + 27 OSS GitHub repos + 7 ungated Apache-2.0/MIT HF datasets + Project Gutenberg + Wikipedia) spanning all 12 themed experts (with explicit 12-gram deduplication against **all** held-out validation docs so `0.000%` leakage is enforced automatically):
 
 | Expert Group | Themed Experts (`0..11`) | Public Corpus Sources |
 |---|---|---|
@@ -243,23 +243,25 @@ Every hook below was verified directly against current upstream `main`/`master` 
 
 - **No private data:** Zero files from `snowbot-server` APC caches, `winter-mlx`, `rime`, or personal repositories may enter the compiler input. Every HF pack ships with a `MANIFEST.json` recording corpus dataset IDs, git SHAs, compiler commit hash, `tokenizer_sha256`, and held-out `0.000%`-overlap validation metrics.
 
-### 4.2 Target Model Matrix (6 Families)
+### 4.2 Shipped Target Model Matrix (`v0.1.0`, 6 HF Packs Live)
 
-| Model Family | Vocab Size | Tokenizer Format | Attention / Recurrent | Native MTP? | Day-1 Verifier Readiness |
-|---|---:|---|---|---|---|
-| **Qwen3.8-Flash-Next / Qwen4** | `248,320` | HF `tokenizer.json` | Hybrid GDN + QSA | No | SnowBot ROB (native), `llama.cpp` (`need_n_rs_seq`), `TensorFold` (backend-dep.) |
-| **DeepSeek-V3 / V4** | `129,280` | HF `tokenizer.json` | MLA / HCA+CSA MoE | Yes | All 4 engines (excels on MTP-stripped GGUFs + chained `draft-mtp,nanobranch`) |
-| **GLM-5.3 / GLM-5.3-Flash** | `154,880` | HF `tokenizer.json` | Hybrid KDA + MLA/DSA | Yes | `llama.cpp` (`need_n_rs_seq`), chained ahead of MTP; others follow KDA rollback |
-| **Kimi-K2 / K2.5** | `160K–163,840` | **`tiktoken.model`** | Pure MLA MoE | No | All 4 engines (pure attention, high impact with zero native MTP) |
-| **Inkling / Inkling-2-Mini** | `201,024` | HF `tokenizer.json` | Pure Transformer MoE | No | All 4 engines (pure attention, `O(1)` KV rollback everywhere) |
-| **Ling-3.3-flash** | `157,184` | HF `tokenizer.json` | Hybrid 63 KDA + 9 CSA | Yes/arch-dep. | Drafter pack Day-1; verifiers follow `bailing_moe_v3_vl` + KDA rollback |
+| Pack Slug | Model Family | Vocab Size | Tokenizer Format | Attention / Recurrent | Native MTP? | Day-1 Verifier Readiness |
+|---|---|---:|---|---|---|---|
+| **`qwen38-qwen4`** | **Qwen3.8-Flash-Next / Qwen4-35B-A3B** | `248,320` | HF `tokenizer.json` | Hybrid GDN + QSA | No | SnowBot ROB (native), `llama.cpp` (`need_n_rs_seq`), `TensorFold` (backend-dep.) |
+| **`glm53-flash`** | **GLM-5.3-Flash** | `154,856` | HF `tokenizer.json` | Hybrid KDA + MLA/DSA | Yes | `llama.cpp` (`need_n_rs_seq`), chained ahead of MTP; others follow KDA rollback |
+| **`deepseek-v4.1-flash-1214`** | **DeepSeek-V4.1-Flash-1214** (and `1017`) | `129,283` | HF `tokenizer.json` | CED + CSA2 + Engram MoE | Yes | All 4 engines (excels on MTP-stripped GGUFs + chained `draft-mtp,nanobranch`) |
+| **`mistral5`** | **Mistral 5 Nano** (`95B/7B`) & **Mistral 5 Flash** (`422B/24B`) | `262,144` | Mistral **Tekken v15** (`tekken.json`) | NemoChonk MoE | No | All 4 engines (identical `tekken.json` across Nano & Flash) |
+| **`kimi-k3.1`** | **Kimi K3.1 Pro / Kimi K3** | `163,840` | **`tiktoken.model`** + XTML | Hybrid KDA + AttnRes MoE (93L, 896E) | No | `llama.cpp` (`need_n_rs_seq`); zero native MTP layers |
+| **`ling-3.3-flash`** | **Ling 3.3 Flash** (`564B/24B`) | `157,184` | HF `tokenizer.json` | Hybrid 63 KDA + 9 CSA MoE | No | Drafter pack live (`91.4%` `wake_prec`); verifiers follow KDA rollback |
+
+*(See [`MODEL_PACKS.md`](MODEL_PACKS.md) for exact hashes, sizes, and held-out validation metrics.)*
 
 ---
 
 ## 5. Phased Execution Roadmap
 
 1. **Phase 1 (Complete):** Standalone `nanobranch` scaffold, Apache 2.0 `LICENSE`/`NOTICE`, `CITATION.cff`, `.zenodo.json`, this 4-engine architecture plan, arXiv LaTeX draft, and Zenodo Defensive Publication draft.
-2. **Phase 2 — Portable `libnanobranch` Core:** Extract `csrc/nanobranch_core.c` + `include/nanobranch.h` with `nb_*` symbols, x86 SSE4.2 `CRC32C`, Windows mmap, `NBD1` sentinel verification, `nb_predict_tree()`, `CMakeLists.txt`, `build.zig`, and C/Python unit tests.
-3. **Phase 3 — Universal `288`-op ISA & 6 Public HF Packs:** Implement `TokenizerAdapter` (HF `tokenizer.json` + `tiktoken.model`), build `tools/compile_nbdag.py` on clean public corpora, compile + verify 6 `.nbdag` packs + 1 shared `~2.5 MiB` Tier-2 `safetensors` backbone (Apache 2.0 on Hugging Face).
-4. **Phase 4 — 4-Engine Integrations & ABBA Benchmarks:** Land `integrations/llama.cpp/` (benchmarking `off` vs `ngram-mod` vs `nanobranch` vs `nanobranch,ngram-mod` on Metal + CUDA), `integrations/tensorfold/` (`-Dnanobranch=true` + 2-branch tree test), `integrations/mlx_vlm/` (`draft_kind="nanobranch"`), and `integrations/exo/` (deterministic TP lockstep).
-5. **Phase 5 — `v0.1.0` Public Release & Permanent Prior Art:** Tag `v0.1.0` on GitHub, mint permanent **Zenodo DOI** (exporting the defensive publication PDF + `.zenodo.json`), submit **arXiv** preprint (`cs.AR` / `cs.CL`), and open upstream PRs backed by reproducible ABBA numbers.
+2. **Phase 2 (Complete):** Portable `libnanobranch` C99 core (`csrc/nanobranch_core.c` + `include/nanobranch.h`) with `nb_*` symbols, ARMv8/SSE4.2/fallback `CRC32C`, POSIX/Windows mmap, `NBD1` sentinel verification, `nb_predict_tree()`, CMake 4.5.2, Zig 0.17.1 (`10/10` steps, `3/3` test suites), and C/Python unit tests.
+3. **Phase 3 (Complete):** Universal `288`-op ISA, `TokenizerAdapter` (HF `tokenizer.json`, Mistral Tekken v15, `tiktoken.model`), `tools/fetch_public_corpus.py` (v3, `111.4M` real chars), and **6 clean public HF packs** live under `WinterCharm` (`qwen38-qwen4`, `glm53-flash`, `deepseek-v4.1-flash-1214`, `mistral5` Nano & Flash, `kimi-k3.1` Pro & K3, `ling-3.3-flash`).
+4. **Phase 4 (Complete — adapters & harnesses ready):** Shipped `integrations/llama.cpp/` (`-DLLAMA_NANOBRANCH=ON`), `integrations/tensorfold/` (`-Dnanobranch=true` + 2-branch tree test), `integrations/mlx_vlm/` (`draft_kind="nanobranch"`), and `integrations/exo/` (deterministic TP lockstep); cross-engine ABBA sweeps ongoing.
+5. **Phase 5 (In Progress — `v0.1.0` Public Release & Permanent Prior Art):** GitHub repo `wintercharm/nanobranch` and `v0.1.0` tag pushed + 6-pack HF Collection live; next: enable Zenodo GitHub webhook, cut `v0.1.0` Release to mint permanent DOI, then submit arXiv preprint (`cs.AR` / `cs.CL`).

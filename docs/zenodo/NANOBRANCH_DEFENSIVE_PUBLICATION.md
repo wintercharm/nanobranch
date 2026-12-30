@@ -2,8 +2,8 @@
 
 **Document Type:** Technical Disclosure & Defensive Publication (Permanent Open Prior Art)  
 **Author:** Fouzan Alam (`wintercharm`), Independent Researcher  
-**Date:** December 29, 2026  
-**Version:** `0.1.0-draft`  
+**Date:** December 30, 2026  
+**Version:** `0.1.0`  
 **License:** Apache License, Version 2.0 (see [`../../LICENSE`](../../LICENSE) and [`../../NOTICE`](../../NOTICE))  
 **Repository Metadata:** [`../../CITATION.cff`](../../CITATION.cff) · [`../../.zenodo.json`](../../.zenodo.json)
 
@@ -340,7 +340,7 @@ To ensure broad permanent public prior art protecting downstream implementers ac
 
 Detailed line-accurate upstream integration specifications for **`llama.cpp`** (`common_speculative_impl_nanobranch`, `need_n_rs_seq()`), **`TensorFold`** (`-Dnanobranch=true`, `feed`/`commit`/`propose` + `spec_tree_universal`), **`Blaizzy/mlx-vlm`** (`draft_kind="nanobranch"`, `SpeculativeCacheTransaction`), and **`Exo` / `mlx-lm`** (cacheless stepper + TP lockstep) are maintained in [`../ARCHITECTURE_AND_INTEGRATION_PLAN.md`](../ARCHITECTURE_AND_INTEGRATION_PLAN.md).
 
-All local empirical evaluation on Apple M5 Max used aggregate integer token-ID metrics without retaining private conversation text. All published open-source `.nbdag` packs and universal Tier-2 weights are compiled exclusively from reproducible, permissively licensed public corpora accompanied by `MANIFEST.json` provenance metadata.
+All local empirical evaluation on Apple M5 Max used aggregate integer token-ID metrics without retaining private conversation text. All six published open-source `NBD1` v2 packs (**`qwen38-qwen4`**, **`glm53-flash`**, **`deepseek-v4.1-flash-1214`**, **`mistral5`** covering both **Mistral 5 Nano** & **Mistral 5 Flash** via identical Tekken v15 `tekken.json`, **`kimi-k3.1`** covering **Kimi K3.1 Pro** & **Kimi K3** via identical `tiktoken.model`, and **`ling-3.3-flash`**) are compiled exclusively from the reproducible `v3` public corpus (`111.4M` real characters, `29.2–30.4M` unique tokens/model, `0/all` 12-gram overlap, `16/16` sentinels, `11.34–12.94 MiB`, `2.38–2.54 us` p50, `86.1–91.4%` wake precision; `PUBLIC_v3` `1.2411x` beats private `INTERNAL_v1` `1.2294x` on 99.2K double-blind fresh tokens). While Sections 2–5 report the compact `8.77 MiB` prototype Qwen3.8 graph, the released `v3` public packs scale Plane 2 to `~11.3–12.9 MiB` inside CPU L2/SLC at matching `p50` latency. Accompanied by `manifest.json` provenance metadata and `SHA256SUMS.txt` on Hugging Face (`WinterCharm/nanobranch-*`).
 
 ---
 
