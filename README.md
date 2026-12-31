@@ -12,6 +12,8 @@
 
 > **Status:** `v0.1.0` — Verified across **CMake 4.5.2** (static + shared + `ctest` + install), **Zig 0.17.1** (`10/10` steps, `3/3` test suites), **C++17** (`llama.cpp` adapter over all 6 packs), and **Python** (`pytest` over all 6 model families). All **6** clean public-corpus model packs (`~29.2–30.4M` real tokens each, `16/16` `NBD1` sentinels) — including **Mistral 5 Nano & Flash** (shared Tekken v15), **Kimi K3.1 Pro & Kimi K3** (shared `tiktoken.model`), and **Ling 3.3 Flash** — are live on Hugging Face in the **[NanoBranch v0.1.0 Collection](https://huggingface.co/collections/WinterCharm/nanobranch-v010-zero-dram-speculative-packs-6b34917137628ae395c4192c)**.
 
+> **Start Here — Adding NanoBranch to Your Inference Engine:** Read **[`docs/INTEGRATING.md`](docs/INTEGRATING.md)** for the self-contained C99 / Python / Zig lifecycle contract, copy-paste greedy & exact point-mass rejection loops, `IssueProfile` calibration, footgun checklist, and verification gates. Pre-built integrations live under [`integrations/llama.cpp/`](integrations/llama.cpp/README.md), [`integrations/tensorfold/`](integrations/tensorfold/README.md), [`integrations/mlx_vlm/`](integrations/mlx_vlm/README.md), and [`integrations/exo/`](integrations/exo/README.md).
+
 ---
 
 ## Architecture at a Glance
@@ -125,6 +127,7 @@ Measured on **Apple M5 Max** (`128 GB` unified LPDDR5X, `40` GPU cores, `16`-cor
 
 ## Documentation & Publications
 
+- **[Engine Integration Guide (`docs/INTEGRATING.md`)](docs/INTEGRATING.md)** — Start here to wire `libnanobranch` into any inference engine (human- and agent-ready): 7-stage lifecycle contract, copy-paste C99/Python/Zig loops, exact point-mass rejection, `IssueProfile` calibration, footgun checklist, and pass/fail gates.
 - **[Model Packs & Verified Benchmarks](docs/MODEL_PACKS.md)** — Exact tokenizer hashes, DAWG compression ratios, `.nbdag` stats, real-world Qwen3.8 head-to-head table, and rebuild commands for all 6 families.
 - **[Architecture & 4-Engine Integration Plan](docs/ARCHITECTURE_AND_INTEGRATION_PLAN.md)** — Repository layout, `libnanobranch` C ABI, `NBD1` format spec, line-accurate upstream hooks for `llama.cpp`, `TensorFold`, `MLX-VLM`, and `Exo`, public corpus pipeline, and phased roadmap.
 - **[arXiv Preprint Draft (LaTeX)](docs/arxiv/nanobranch_arxiv.tex)** — Publication-ready two-column manuscript with formal lossless point-mass rejection proof, `references.bib`, and [build/submission guide](docs/arxiv/README.md).
