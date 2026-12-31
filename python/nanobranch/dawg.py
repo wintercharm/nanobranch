@@ -96,6 +96,35 @@ class MinimizedBPEDAWG:
         arr = np.frombuffer(raw, dtype=np.uint8)
         return int(self._lib.nb_dawg_lookup_prims(self._ptr, arr.ctypes.data, int(arr.size)))
 
+    def decode_logits(
+        self,
+        logits: np.ndarray,
+        *,
+        pipe_id: int = 0,
+        max_tokens: int = 4,
+    ) -> tuple[list[int], list[float]]:
+        """Decode ``[n_steps, n_prims]`` primitive logits into 100% valid dictionary token IDs."""
+        lg = np.ascontiguousarray(logits, dtype=np.float32)
+        if lg.ndim != 2 or lg.shape[0] <= 0 or lg.shape[1] <= 0 or max_tokens <= 0:
+            return [], []
+        n_steps, n_prims = int(lg.shape[0]), int(lg.shape[1])
+        cap = int(max_tokens)
+        out_t = np.zeros(cap, dtype=np.int32)
+        out_c = np.zeros(cap, dtype=np.float32)
+        n = int(
+            self._lib.nb_dawg_decode_logits(
+                self._ptr,
+                lg.ctypes.data,
+                n_steps,
+                n_prims,
+                int(pipe_id),
+                out_t.ctypes.data,
+                out_c.ctypes.data,
+                cap,
+            )
+        )
+        return out_t[:n].tolist(), out_c[:n].tolist()
+
     def save_npz(self, path: str | Path) -> None:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)

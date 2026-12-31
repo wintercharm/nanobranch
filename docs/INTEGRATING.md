@@ -400,6 +400,30 @@ Before enabling NanoBranch by default in any engine, pass all five checks:
 
 ---
 
+## Tier-2 Neural Micro-Adapter & Multi-Lane Asymmetric ROB (`R <= 32`)
+
+For teams wiring NanoBranch's optional **Tier-2 neural residual drafter** or scaling **multi-lane single-pass verification past `R = 16`**, this repo ships complete, standalone, runnable reference modules and examples (zero dependency on `snowbot-server`):
+
+| Component | Path | What It Shows |
+|---|---|---|
+| **Standalone Tier-2 Stack** | [`python/nanobranch/tier2/`](../python/nanobranch/tier2/__init__.py) | Zero-PyTorch `AccelerateCPUBackbone` (pure NumPy/BLAS 4-block dilated causal Conv1d), optional thread-safe `MLXGPUBackbone` (main-thread-only Metal + CPU mirror for background threads), L2-anchored 79 KiB `InstantPrimitiveHead`, and `DualTimescaleTier2Adapter` (strict `>= 12`-primitive causal maturity queue + Plane-1 `MinimizedBPEDAWG` decode + FTQ + live `switch_backbone()`). |
+| **Multi-Lane Asymmetric ROB** | [`python/nanobranch/rob.py`](../python/nanobranch/rob.py) | `MultiLaneIssueProfile` (`1..64` lanes, `R_total <= 128`, calibrated AC-Power M5 Max `robwide + robnax` presets for `Qwen3.8` & `Qwen4-35B` + `for_m5_ultra_robnax()` + `for_linear_cost()`), `LaneROBState`, and `MultiLaneROBScheduler` (mixed greedy + exact point-mass rejection, enforcing `commit_fn(keeps)` BEFORE `observe_retired()`). |
+| **Tier-2 + ROB Example** | [`examples/tier2_rob_example.py`](../examples/tier2_rob_example.py) | Runnable `--demo` (and `--backend mlx`) wiring Plane-1 DAWG + `DualTimescaleTier2Adapter` + greedy & exact sampled point-mass rejection + live backbone unload. |
+| **12-Lane + NAX `0SRAM-B` Example** | [`examples/multilane_nax_rob_example.py`](../examples/multilane_nax_rob_example.py) | `--demo`: 12-lane mixed greedy/sampled asymmetric ROB with hybrid KV + recurrent rollback parity. `--bench-mlx`: standalone `< 100`-line Metal 4 / M5 NAX **`0SRAM-B`** `Q8 gs=64` single-pass `R <= 32` kernel (zero TG SRAM, zero barriers) eliminating both the `R = 11 -> 12` scalar register cliff and the `R = 16 -> 17` two-pass split. |
+
+```bash
+# Zero-download walkthroughs
+python examples/tier2_rob_example.py --demo
+python examples/multilane_nax_rob_example.py --demo
+
+# Apple Silicon Metal 4 / M5 NAX R <= 32 reference kernel
+python examples/multilane_nax_rob_example.py --bench-mlx
+```
+
+**Why asymmetric ROB + single-pass `R <= 32` matters at high lane counts:** On independent M5 Ultra multi-lane benchmarks (`docs/independent_tests/`), fixed-width drafters waste batch rows on uncertain prose streams and hit a sharp two-pass wall at `R = 16 -> 17`. Sharing spare rows asymmetrically (`MultiLaneIssueProfile.choose_multi_lane_w`) keeps high-entropy lanes at `W = 0` while giving structured/code lanes the cheap extra rows, and a single-pass `0SRAM-B` NAX verifier keeps `R = 12..32` in one weight pass (`1.50x–1.94x` faster at `R = 32` on M5 Max AC Power, `583.5 tok/s` `12L json` & `466.1 tok/s` `12L mixed` on `Qwen4-35B-A3B-Q8`, `0%` prose regression).
+
+---
+
 ## See Also
 
 - [`README.md`](../README.md) — Overview, verified M5 Max results, and build quick start
